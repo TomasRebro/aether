@@ -36,7 +36,9 @@ namespace aether
   }
 
   // Turns what people paste (an IP, a host name, a dashboard link) into
-  // scheme://host[:port]. Without a scheme, http and port 8123 are assumed.
+  // scheme://host[:port]. http is assumed without a scheme, and port 8123
+  // without a port. https keeps its own default port, as it usually means a
+  // reverse proxy.
   // Returns an empty string if it can't be an address.
   inline std::string normalize_home_url(const std::string &input)
   {
@@ -70,7 +72,7 @@ namespace aether
           atoi(port.c_str()) < 1 || atoi(port.c_str()) > 65535)
         return "";
     }
-    else if (scheme.empty())
+    else if (scheme != "https")
     {
       port = kHomeDefaultPort;
     }
