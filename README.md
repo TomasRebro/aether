@@ -4,6 +4,8 @@
 
 ### Aether is a comprehensive air quality monitor by [**Syntropy Labs**](https://syntropylabs.io/products/aether-air-quality-monitor) built around an ESP32-C3, a Sensirion SEN66 sensor, and a 3.7" e-paper display. It measures **CO2, Temperature, Humidity, PM1.0, PM2.5, PM4.0, PM10, VOC index, and NOx index**, and exposes those readings on-device, on the local network, and through Home Assistant.
 
+> This is a fork of [EnriqueNeyra/aether](https://github.com/EnriqueNeyra/aether) with its own firmware releases and updates. Devices running it update from this fork, not from the original project.
+
 ## Repo Guide
 
 | Path                      | Contents                                                                   |
@@ -110,7 +112,7 @@ _Any Aether devices purchased through [**Syntropy Labs**](https://syntropylabs.i
 #### For a new board or a device that needs recovery:
 
 1. Connect Aether to your computer over USB.
-2. Open the [Aether WebUSB flashing tool](https://aether.syntropylabs.io/) and go to **Firmware & Updates**.
+2. Open the [Aether WebUSB flashing tool](https://tomasrebro.github.io/aether/) and go to **Firmware & Updates**.
 3. Click **Install Aether firmware** under **Install or Update over USB**.
 4. Keep the page open until flashing is complete.
 5. Let the device boot.
@@ -128,7 +130,7 @@ If you are working on the ESPHome firmware, use the **latest ESPHome release**. 
 
 ```sh
 pip install --upgrade esphome
-git clone https://github.com/EnriqueNeyra/aether.git
+git clone https://github.com/TomasRebro/aether.git
 cd aether/firmware
 ```
 
@@ -220,9 +222,11 @@ Because Aether runs ESPHome, it features a native API over Wi-Fi. This allows fo
 
 Aether supports more than one update path:
 
-- **Local USB flashing** through the [WebUSB flashing tool](https://aether.syntropylabs.io/) (source located in `www/`)
+- **Local USB flashing** through the [WebUSB flashing tool](https://tomasrebro.github.io/aether/) (source located in `www/`)
 - **In-device update flow** through the local web UI
 - **Home Assistant** when the device is online
+
+A device running the original project's firmware needs to be flashed over USB once, from the page above, to start getting this fork's updates.
 
 Use the USB flashing page for first-time setup and recovery. Use the local web UI for routine updates on devices that are already deployed.
 

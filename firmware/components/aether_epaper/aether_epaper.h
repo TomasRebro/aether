@@ -87,7 +87,7 @@ namespace aether
     // A retry on a dead panel blocks the loop for up to ~30 s, so retry rarely.
     static constexpr unsigned long DISPLAY_FAULT_RENDER_MS = 8000;
     static constexpr unsigned long DISPLAY_FAULT_RETRY_MS = 5UL * 60 * 1000;
-    static constexpr const char *INFO_INSTRUCTIONS_URL = "https://aether.syntropylabs.io/";
+    static constexpr const char *INFO_INSTRUCTIONS_URL = "https://tomasrebro.github.io/aether/";
 
     inline void draw_info_qr_card(int x, int y, const char *target);
     inline void draw_info_qr_card(int x, int y, const char *target,
