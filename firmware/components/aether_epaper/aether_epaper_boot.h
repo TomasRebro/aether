@@ -34,7 +34,7 @@ namespace aether
     }
 
     template <typename Display>
-    inline void render_boot_frame(Display &display, int frame)
+    inline void render_boot_frame(Display &display, int frame, aether_epaper_text::Language language)
     {
       display.fillScreen(GxEPD_WHITE);
       const int left = (display.width() - (kBarCount - 1) * kBarPitch - kBarWidth) / 2;
@@ -45,7 +45,7 @@ namespace aether
                               kBarWidth / 2, GxEPD_BLACK);
       }
       aether_epaper_dashboard::draw_text_centered(display, display.width() / 2, 205, InterDash24,
-                                                  "Warming up sensors", GxEPD_BLACK);
+                                                  aether_epaper_text::strings(language).warming_up, GxEPD_BLACK);
     }
 
   } // namespace aether_epaper_boot

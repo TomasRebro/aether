@@ -5,10 +5,7 @@
 #include <cstdio>
 #include <cstring>
 
-extern const GFXfont Inter_Bold9pt7b;
-extern const GFXfont Inter_Bold12pt7b;
-extern const GFXfont Inter_Bold18pt7b;
-extern const GFXfont Inter_ExtraBold_Device_Information_Subset18pt7b;
+#include "aether_epaper_text.h"
 
 namespace aether
 {
@@ -187,15 +184,16 @@ namespace aether
     template <typename Display, typename DrawQr>
     inline void render_disconnected_info_layout(Display &display, const char *setup_ap_name,
                                                 const char *instructions_target,
+                                                const aether_epaper_text::Strings &text,
                                                 DrawQr draw_qr)
     {
-      const char *title = "Device Information";
-      const char *instructions_text = "Instructions";
-      const char *wifi_text = "WiFi Not Connected";
-      const char *reboot_text = "Reboot To Enable";
-      const char *setup_text = "Setup AP";
-      const char *hold_text = "Hold button (3s)";
-      const char *hold_text_line_2 = "to reboot";
+      const char *title = text.info_title;
+      const char *instructions_text = text.instructions;
+      const char *wifi_text = text.no_wifi;
+      const char *reboot_text = text.reboot_line_1;
+      const char *setup_text = text.reboot_line_2;
+      const char *hold_text = text.hold_line_1;
+      const char *hold_text_line_2 = text.hold_line_2;
       char ssid_text[64];
       snprintf(ssid_text, sizeof(ssid_text), "(%s)",
                (setup_ap_name != nullptr && setup_ap_name[0] != '\0') ? setup_ap_name : "aether");
@@ -219,12 +217,12 @@ namespace aether
       static constexpr int hold_line_gap = 18;
 
       print_centered(display, display.width() / 2, 36,
-                     &Inter_ExtraBold_Device_Information_Subset18pt7b, title);
+                     text.info_title_font, title);
       draw_centered_info_underline(display, display.width() / 2, 47, 108);
       draw_info_triangle(display, display.width() - 18, 13, 14, 26);
 
       print_centered(display, qr_x + qr_box_size / 2, instructions_y,
-                     &Inter_Bold9pt7b, instructions_text);
+                     text.small_font, instructions_text);
       draw_disconnected_info_bracket(display, qr_x, qr_y, qr_box_size, true);
       draw_disconnected_info_bracket(display, qr_x, qr_y, qr_box_size, false);
       draw_qr(qr_x, qr_y, instructions_target, qr_scale, qr_padding);
@@ -235,12 +233,14 @@ namespace aether
       const int right_center_x = right_block_left + right_block_width / 2;
       const GFXfont *wifi_font =
           fitting_font(display, wifi_text, right_block_width - 12,
-                       &Inter_Bold18pt7b, &Inter_Bold12pt7b);
+                       text.large_font, text.medium_font);
       const GFXfont *action_font =
-          fitting_font(display, setup_text, right_block_width - 16,
-                       &Inter_Bold12pt7b, &Inter_Bold9pt7b);
-      const GFXfont *ssid_font = &Inter_Bold9pt7b;
-      const GFXfont *hold_font = &Inter_Bold9pt7b;
+          std::max(text_width(display, text.medium_font, reboot_text),
+                   text_width(display, text.medium_font, setup_text)) <= right_block_width - 16
+              ? text.medium_font
+              : text.small_font;
+      const GFXfont *ssid_font = &Inter_Bold9pt7b; // the name is plain ASCII
+      const GFXfont *hold_font = text.small_font;
 
       const int wifi_y = top_aligned_baseline(display, wifi_font, wifi_text, right_title_top);
       const int wifi_underline_y =

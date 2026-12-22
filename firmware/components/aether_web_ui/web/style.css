@@ -126,6 +126,12 @@ h1 {
   font-weight: 500;
 }
 
+.header-tools {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
 .status-chip {
   padding: 8px 14px;
   border-radius: 999px;

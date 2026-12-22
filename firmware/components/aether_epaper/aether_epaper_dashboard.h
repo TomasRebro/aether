@@ -7,7 +7,7 @@
 #include <cstring>
 #include <type_traits>
 
-#include "Inter_Dashboard_Fonts.h"
+#include "aether_epaper_text.h"
 
 // The main dashboard: a black CO2 panel on the left; climate, particle and gas
 // meters, and home values on the right.
@@ -20,6 +20,10 @@ namespace aether
 
   namespace aether_epaper_dashboard
   {
+
+    using aether_epaper_text::Language;
+    using aether_epaper_text::Strings;
+    using aether_epaper_text::strings;
 
     struct Metrics
     {
@@ -61,24 +65,22 @@ namespace aether
       VERDICT_GASES_HIGH,
     };
 
-    // New wording may need more letters: see VERDICTS in
-    // fonts/generate_dashboard_fonts.py.
-    inline const char *verdict_text(Verdict verdict)
+    inline const char *verdict_text(Verdict verdict, const Strings &text)
     {
       switch (verdict)
       {
       case VERDICT_FRESH:
-        return "Fresh air";
+        return text.fresh_air;
       case VERDICT_FAIR:
-        return "Fair";
+        return text.fair;
       case VERDICT_CO2_HIGH:
-        return "Open a window";
+        return text.open_window;
       case VERDICT_PARTICLES_HIGH:
-        return "Dusty air";
+        return text.dusty_air;
       case VERDICT_GASES_HIGH:
-        return "Air it out";
+        return text.air_out;
       default:
-        return "No reading";
+        return text.no_reading;
       }
     }
 
@@ -100,6 +102,7 @@ namespace aether
       char co2[8], temp[8], rh[8];
       uint8_t co2_ticks;
       Verdict verdict;
+      Language language;
       MeterView meters[kMeterCount];
       GaugeView battery, boiler;
     };
@@ -132,10 +135,11 @@ namespace aether
       return std::isfinite(fraction) ? std::min(1.0f, std::max(0.0f, fraction)) * steps : 0.0f;
     }
 
-    inline DashboardView make_dashboard_view(const Metrics &m, const HomeValues &home, bool use_f)
+    inline DashboardView make_dashboard_view(const Metrics &m, const HomeValues &home, bool use_f, Language language)
     {
       DashboardView v;
       memset(&v, 0, sizeof(v));
+      v.language = language;
 
       format_value(v.co2, m.co2, 0);
       format_value(v.temp, display_temperature(m.temp_c, use_f), 100);
@@ -172,6 +176,16 @@ namespace aether
       format_value(v.boiler.value, display_temperature(home.boiler_c, use_f), 100, "\xB0");
       v.boiler.fill_pct = (uint8_t)std::lround(
           scaled((home.boiler_c - kBoilerEmptyC) / (kBoilerFullC - kBoilerEmptyC), 100));
+
+      auto localize = [&](char *number)
+      {
+        if (char *point = strchr(number, '.'))
+          *point = strings(language).decimal_separator;
+      };
+      localize(v.temp);
+      localize(v.boiler.value);
+      for (MeterView &meter : v.meters)
+        localize(meter.value);
       return v;
     }
 
@@ -267,7 +281,7 @@ namespace aether
       for (int i = 0; i < 6; ++i)
         display.fillRect(alert_x - i * 3 / 5, 175 + i, 2 + 2 * (i * 3 / 5), 1, GxEPD_WHITE);
 
-      const char *verdict = verdict_text(v.verdict);
+      const char *verdict = verdict_text(v.verdict, strings(v.language));
       if (v.verdict >= VERDICT_CO2_HIGH)
       {
         display.fillRoundRect(12, 195, kPanelWidth - 24, 32, 8, GxEPD_WHITE);
@@ -275,7 +289,8 @@ namespace aether
       }
       else
       {
-        draw_text(display, kPanelMargin, 219, InterDash24, verdict, GxEPD_WHITE);
+        const bool fits = text_advance(InterDash24, verdict) <= right - kPanelMargin;
+        draw_text(display, kPanelMargin, fits ? 219 : 217, fits ? InterDash24 : InterDash19, verdict, GxEPD_WHITE);
       }
     }
 
@@ -362,9 +377,9 @@ namespace aether
       draw_co2_panel(display, v);
       draw_climate(display, v);
       draw_meters(display, v);
-      draw_gauge(display, kColumnLeft, 89, "Battery", v.battery);
+      draw_gauge(display, kColumnLeft, 89, strings(v.language).battery, v.battery);
       display.fillRoundRect(kColumnLeft + 90, 203, 4, 13, 1, GxEPD_BLACK); // battery terminal
-      draw_gauge(display, 309, 92, "Boiler", v.boiler);
+      draw_gauge(display, 309, 92, strings(v.language).boiler, v.boiler);
     }
 
   } // namespace aether_epaper_dashboard

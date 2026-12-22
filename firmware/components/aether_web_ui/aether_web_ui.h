@@ -56,6 +56,7 @@ namespace aether
 
     void set_fw_update(UpdateEntity *u) { fw_update_ = u; }
     void set_temp_unit_switch(Select *s) { temp_unit_select_ = s; }
+    void set_language_select(Select *s) { language_select_ = s; }
     void set_home(AetherHome *h) { home_ = h; }
     void set_on_check_update(std::function<void()> f) { on_check_update_ = f; }
 
@@ -77,6 +78,7 @@ namespace aether
     {
       Snapshot next;
       next.use_f = temp_unit_select_ != nullptr && temp_unit_select_->current_option() == "Fahrenheit";
+      next.slovak = language_select_ != nullptr && language_select_->current_option() == "Slovak";
       if (fw_update_ != nullptr)
       {
         next.update_state = fw_update_->state;
@@ -157,6 +159,10 @@ namespace aether
       {
         handle_temp_unit_(request);
       }
+      else if (url == "/api/language")
+      {
+        handle_language_(request);
+      }
       else if (url == "/api/home")
       {
         handle_home_(request);
@@ -181,6 +187,7 @@ namespace aether
       char latest_version[48]{};
       bool install_failed{false};
       bool use_f{false};
+      bool slovak{false};
     };
 
     Sensor *co2_{nullptr};
@@ -195,6 +202,7 @@ namespace aether
 
     UpdateEntity *fw_update_{nullptr};
     Select *temp_unit_select_{nullptr};
+    Select *language_select_{nullptr};
     AetherHome *home_{nullptr};
     std::function<void()> on_check_update_{nullptr};
 
@@ -357,6 +365,7 @@ namespace aether
       n = snprintf(p, rem,
                "\"fw_version\":\"%.48s\","
                "\"temp_unit\":\"%s\","
+               "\"language\":\"%s\","
                "\"has_update\":%s,"
                "\"latest_version\":\"%s\","
                "\"update_state\":\"%s\","
@@ -364,6 +373,7 @@ namespace aether
                "\"install_failed\":%s}",
                ver,
                snap.use_f ? "F" : "C",
+               snap.slovak ? "sk" : "en",
                snap.update_state == esphome::update::UPDATE_STATE_AVAILABLE ? "true" : "false",
                escaped_version,
                update_state_str,
@@ -494,6 +504,29 @@ namespace aether
         this->defer([this]() { on_check_update_(); });
       }
       request->send(200, "application/json", "{\"ok\":true}");
+    }
+
+    void handle_language_(AsyncWebServerRequest *request)
+    {
+      if (request->method() != HTTP_POST)
+      {
+        request->send(400, "application/json",
+                      "{\"ok\":false,\"error\":\"method_not_allowed\"}");
+        return;
+      }
+      const std::string lang = request->arg("lang");
+      if (lang != "en" && lang != "sk")
+      {
+        request->send(400, "application/json",
+                      "{\"ok\":false,\"error\":\"invalid_language\"}");
+        return;
+      }
+      const bool slovak = lang == "sk";
+      this->defer([this, slovak]() {
+        language_select_->make_call().set_option(slovak ? "Slovak" : "English").perform();
+      });
+      request->send(200, "application/json",
+                    slovak ? "{\"ok\":true,\"language\":\"sk\"}" : "{\"ok\":true,\"language\":\"en\"}");
     }
 
     void handle_temp_unit_(AsyncWebServerRequest *request)

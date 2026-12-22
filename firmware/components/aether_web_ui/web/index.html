@@ -14,20 +14,26 @@
           <div class="pill"></div>
           <div>
             <h1>Aether</h1>
-            <p class="subtitle">Local live view · Air quality telemetry</p>
+            <p class="subtitle" data-t>Local live view · Air quality telemetry</p>
           </div>
         </div>
-        <div class="status-chip">
-          <span class="status-dot"></span>
-          <span id="status-text">Live</span>
+        <div class="header-tools">
+          <div class="unit-toggle" role="group" aria-label="Language" data-t-label>
+            <button class="unit-btn lang-btn unit-btn--active" data-lang="en" lang="en" title="English" aria-pressed="true">EN</button>
+            <button class="unit-btn lang-btn" data-lang="sk" lang="sk" title="Slovenčina" aria-pressed="false">SK</button>
+          </div>
+          <div class="status-chip">
+            <span class="status-dot"></span>
+            <span id="status-text" data-t>Live</span>
+          </div>
         </div>
       </div>
 
       <div class="tabs">
         <div class="tab-buttons" role="tablist">
-          <button class="tab-btn tab-btn--active" data-tab="env" role="tab" id="tab-btn-env" aria-controls="tab-env" aria-selected="true">Environment</button>
+          <button class="tab-btn tab-btn--active" data-tab="env" role="tab" id="tab-btn-env" aria-controls="tab-env" aria-selected="true" data-t>Environment</button>
           <button class="tab-btn" data-tab="home" role="tab" id="tab-btn-home" aria-controls="tab-home" aria-selected="false">Home Assistant</button>
-          <button class="tab-btn" data-tab="fw" role="tab" id="tab-btn-fw" aria-controls="tab-fw" aria-selected="false">Firmware &amp; updates</button>
+          <button class="tab-btn" data-tab="fw" role="tab" id="tab-btn-fw" aria-controls="tab-fw" aria-selected="false" data-t>Firmware &amp; updates</button>
         </div>
 
         <div class="tab-panels">
@@ -36,10 +42,10 @@
             <div class="card">
               <div class="card-header">
                 <div>
-                  <div class="card-title">Environment</div>
-                  <div class="card-subtitle">Live sensor snapshot</div>
+                  <div class="card-title" data-t>Environment</div>
+                  <div class="card-subtitle" data-t>Live sensor snapshot</div>
                 </div>
-                <div class="unit-toggle" role="group" aria-label="Temperature unit">
+                <div class="unit-toggle" role="group" aria-label="Temperature unit" data-t-label>
                   <button class="unit-btn unit-btn--active" data-unit="C" aria-pressed="true">°C</button>
                   <button class="unit-btn" data-unit="F" aria-pressed="false">°F</button>
                 </div>
@@ -57,20 +63,20 @@
               <div class="card-header">
                 <div>
                   <div class="card-title">Home Assistant</div>
-                  <div class="card-subtitle">Show your battery and boiler on the display</div>
+                  <div class="card-subtitle" data-t>Show your battery and boiler on the display</div>
                 </div>
-                <div id="home-badge" class="fw-badge fw-badge--unknown">Loading…</div>
+                <div id="home-badge" class="fw-badge fw-badge--unknown" data-t>Loading…</div>
               </div>
 
               <div class="field">
-                <label for="home-url">Address</label>
+                <label for="home-url" data-t>Address</label>
                 <input id="home-url" name="url" type="text" inputmode="url" autocapitalize="off" spellcheck="false"
                        placeholder="192.168.1.10" aria-describedby="home-url-hint">
-                <p class="field-hint" id="home-url-hint">Port 8123 is used if you don't enter one (443 for https).</p>
+                <p class="field-hint" id="home-url-hint" data-t>Port 8123 is used if you don't enter one (443 for https).</p>
               </div>
 
               <div class="field">
-                <label for="home-token">Access token</label>
+                <label for="home-token" data-t>Access token</label>
                 <input id="home-token" name="token" type="password" autocomplete="new-password" spellcheck="false"
                        aria-describedby="home-token-hint">
                 <p class="field-hint" id="home-token-hint"></p>
@@ -78,13 +84,13 @@
 
               <div class="field-row">
                 <div class="field">
-                  <label for="home-battery">Battery entity</label>
+                  <label for="home-battery" data-t>Battery entity</label>
                   <input id="home-battery" name="battery_entity" type="text" autocapitalize="off" spellcheck="false"
                          placeholder="sensor.battery_level" aria-describedby="home-battery-status">
                   <p class="field-hint" id="home-battery-status"></p>
                 </div>
                 <div class="field">
-                  <label for="home-boiler">Boiler temperature entity</label>
+                  <label for="home-boiler" data-t>Boiler temperature entity</label>
                   <input id="home-boiler" name="boiler_entity" type="text" autocapitalize="off" spellcheck="false"
                          placeholder="sensor.boiler_temperature" aria-describedby="home-boiler-status">
                   <p class="field-hint" id="home-boiler-status"></p>
@@ -92,21 +98,21 @@
               </div>
 
               <div class="field">
-                <label for="home-interval">Update every</label>
+                <label for="home-interval" data-t>Update every</label>
                 <select id="home-interval" name="interval">
-                  <option value="30">30 seconds</option>
-                  <option value="60" selected>1 minute</option>
-                  <option value="300">5 minutes</option>
-                  <option value="900">15 minutes</option>
-                  <option value="1800">30 minutes</option>
-                  <option value="3600">1 hour</option>
+                  <option value="30" data-t>30 seconds</option>
+                  <option value="60" selected data-t>1 minute</option>
+                  <option value="300" data-t>5 minutes</option>
+                  <option value="900" data-t>15 minutes</option>
+                  <option value="1800" data-t>30 minutes</option>
+                  <option value="3600" data-t>1 hour</option>
                 </select>
               </div>
 
               <div class="fw-actions">
-                <button type="submit" class="fw-btn" id="home-save-btn">Save</button>
-                <button type="button" class="fw-btn fw-btn--secondary" id="home-fetch-btn" disabled>Update now</button>
-                <button type="button" class="fw-btn fw-btn--secondary" id="home-clear-btn" disabled>Disconnect</button>
+                <button type="submit" class="fw-btn" id="home-save-btn" data-t>Save</button>
+                <button type="button" class="fw-btn fw-btn--secondary" id="home-fetch-btn" disabled data-t>Update now</button>
+                <button type="button" class="fw-btn fw-btn--secondary" id="home-clear-btn" disabled data-t>Disconnect</button>
               </div>
               <div class="fw-status-text" id="home-message" role="status" aria-live="polite"></div>
             </form>
@@ -118,35 +124,35 @@
               <div class="firmware-inner">
                 <div class="fw-pill">
                   <div class="fw-pill-dot"></div>
-                  <span>Firmware</span>
+                  <span data-t>Firmware</span>
                 </div>
 
                 <div class="fw-title-row">
-                  <h2 class="fw-title">Firmware & Updates</h2>
-                  <div id="fw-badge" class="fw-badge fw-badge--unknown">Checking…</div>
+                  <h2 class="fw-title" data-t>Firmware & Updates</h2>
+                  <div id="fw-badge" class="fw-badge fw-badge--unknown" data-t>Checking…</div>
                 </div>
 
-                <p class="fw-sub">
+                <p class="fw-sub" data-t>
                   Manage firmware here when your Aether is on your home network.
                   When an update is available, click the button below and the
                   device will download and install it over Wi-Fi.
                 </p>
 
                 <div class="fw-meta">
-                  <span>Current firmware: <strong id="fw-current">—</strong></span>
-                  <span>Latest available: <strong id="fw-latest">—</strong></span>
+                  <span><span data-t>Current firmware:</span> <strong id="fw-current">—</strong></span>
+                  <span><span data-t>Latest available:</span> <strong id="fw-latest">—</strong></span>
                 </div>
 
                 <div class="fw-actions">
-                  <button type="button" class="fw-btn fw-btn--secondary" id="fw-check-btn">
+                  <button type="button" class="fw-btn fw-btn--secondary" id="fw-check-btn" data-t>
                     Check for updates
                   </button>
-                  <button type="button" class="fw-btn" id="fw-update-btn" disabled>
+                  <button type="button" class="fw-btn" id="fw-update-btn" disabled data-t>
                     Update firmware
                   </button>
                 </div>
 
-                <div class="fw-status-text" id="fw-status-text" role="status" aria-live="polite">
+                <div class="fw-status-text" id="fw-status-text" role="status" aria-live="polite" data-t>
                   Checking for updates…
                 </div>
               </div>
@@ -161,6 +167,7 @@
     </div>
   </div>
 
+  <script src="i18n.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

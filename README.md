@@ -172,6 +172,7 @@ When Aether is on your network, it serves a local browser-based dashboard direct
 
 - A live environment view for sensor readings
 - Temperature unit switching
+- Language switching between English and Slovak, for both the web UI and the display
 - Home Assistant settings for the battery and boiler values on the display
 - Firmware version and update status
 - A way to trigger firmware updates from the device UI
