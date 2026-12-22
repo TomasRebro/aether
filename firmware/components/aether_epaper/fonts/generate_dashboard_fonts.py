@@ -20,6 +20,7 @@ DIGITS = "0123456789-"
 ASCII = "".join(chr(c) for c in range(0x20, 0x7F))
 # Letters of every text verdict_text() can return.
 VERDICTS = "Open a window Dusty air Air it out Fresh air Fair No reading"
+BOOT = "Warming up sensors"
 
 # name, em size (px), weight, characters
 FONTS = [
@@ -28,7 +29,7 @@ FONTS = [
     ("InterDash46", 46, 650, DIGITS + "."),  # temperature, humidity
     ("InterDash38", 38, 650, DIGITS + "."),  # same, when both don't fit at 46
     ("InterDash25", 25, 700, DIGITS + ".%\u00b0"),  # home gauges
-    ("InterDash24", 24, 650, VERDICTS + "%"),
+    ("InterDash24", 24, 650, VERDICTS + BOOT + "%"),
     ("InterDash19", 19, 700, VERDICTS),  # verdict inside the warning label
     ("InterDash18", 18, 600, "COpm"),
     ("InterDash16", 16, 700, DIGITS + "."),  # meter values

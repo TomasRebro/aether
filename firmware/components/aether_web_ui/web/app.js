@@ -2,6 +2,7 @@
     const tabButtons = document.querySelectorAll('.tab-btn');
     const tabPanels = {
       env: document.getElementById('tab-env'),
+      home: document.getElementById('tab-home'),
       fw: document.getElementById('tab-fw')
     };
 
@@ -18,6 +19,7 @@
         Object.entries(tabPanels).forEach(([key, panel]) => {
           panel.classList.toggle('tab-panel--active', key === tab);
         });
+        if (tab === 'home') pollHome();
       });
     });
 
@@ -42,7 +44,7 @@
     let updateProgress = 0.0;
     let hasUpdate = false;
     let installFailed = false;
-    let currentTempUnit = 'F';
+    let currentTempUnit = 'C';
 
     function formatNumber(v, digits = 1) {
       if (v === null || v === undefined || Number.isNaN(v)) return '—';
@@ -79,14 +81,17 @@
       });
     });
 
+    // Temperatures arrive in Celsius.
+    function toUnit(celsius, unit) {
+      if (celsius === null || celsius === undefined || Number.isNaN(celsius)) return null;
+      return unit === 'F' ? celsius * 9/5 + 32 : celsius;
+    }
+
     function renderMetrics(data) {
-      const unit = (data.temp_unit === 'C' || data.temp_unit === 'F') ? data.temp_unit : 'F';
+      const unit = (data.temp_unit === 'C' || data.temp_unit === 'F') ? data.temp_unit : 'C';
       applyUnitToUI(unit);
 
-      const tempRaw = data.temp;
-      const temp = (tempRaw !== null && tempRaw !== undefined && !Number.isNaN(tempRaw))
-        ? (unit === 'F' ? (tempRaw * 9/5 + 32) : tempRaw)
-        : null;
+      const temp = toUnit(data.temp, unit);
 
       const items = [
         { label: 'CO\u2082',  value: data.co2,    unit: 'ppm',      decimals: 1 },
@@ -99,6 +104,13 @@
         { label: 'VOC Index', value: data.voc,    unit: '',         decimals: 0 },
         { label: 'NOx Index', value: data.nox,    unit: '',         decimals: 0 }
       ];
+
+      if (data.home_configured) {
+        items.push(
+          { label: 'Battery', value: data.battery, unit: '%', decimals: 0 },
+          { label: 'Boiler', value: toUnit(data.boiler, unit), unit: '°' + unit, decimals: 1 }
+        );
+      }
 
       metricsEl.innerHTML = items.map(m => {
         const val = formatNumber(m.value, m.decimals);
@@ -219,6 +231,158 @@
       }, 3000);
     });
 
+    // --- Home Assistant ---
+
+    const homeForm = document.getElementById('home-form');
+    const homeUrl = document.getElementById('home-url');
+    const homeToken = document.getElementById('home-token');
+    const homeTokenHint = document.getElementById('home-token-hint');
+    const homeBattery = document.getElementById('home-battery');
+    const homeBoiler = document.getElementById('home-boiler');
+    const homeInterval = document.getElementById('home-interval');
+    const homeBadge = document.getElementById('home-badge');
+    const homeMessage = document.getElementById('home-message');
+    const homeSaveBtn = document.getElementById('home-save-btn');
+    const homeFetchBtn = document.getElementById('home-fetch-btn');
+    const homeClearBtn = document.getElementById('home-clear-btn');
+
+    let homeLoaded = false; // the form is filled once, so polling never overwrites typing
+
+    const homeErrors = {
+      invalid_url: [homeUrl, 'Enter an address like 192.168.1.10 or http://homeassistant.local:8123.'],
+      token_required: [homeToken, 'Enter the access token. It is needed again whenever the address changes.'],
+      invalid_token: [homeToken, 'That token has spaces or is too long. Copy it again from Home Assistant.'],
+      entity_required: [homeBattery, 'Enter at least one entity.'],
+      invalid_battery_entity: [homeBattery, 'Entity IDs look like sensor.battery_level.'],
+      invalid_boiler_entity: [homeBoiler, 'Entity IDs look like sensor.boiler_temperature.'],
+      invalid_interval: [homeInterval, 'Choose how often to update.']
+    };
+
+    const homeStatusText = {
+      not_set: '',
+      pending: 'Waiting for the first value…',
+      unreachable: "Can't reach Home Assistant at this address.",
+      unauthorized: 'Home Assistant rejected the access token.',
+      not_found: 'Home Assistant has no entity with this ID.',
+      http_error: 'Home Assistant sent an unexpected answer.',
+      not_a_number: "This entity has no number right now. It may be unavailable."
+    };
+
+    function formatAge(seconds) {
+      if (seconds < 5) return 'just now';
+      if (seconds < 90) return seconds + ' s ago';
+      if (seconds < 5400) return Math.round(seconds / 60) + ' min ago';
+      return Math.round(seconds / 3600) + ' h ago';
+    }
+
+    function describeReading(reading, formatValue) {
+      const shown = reading.value === null ? '' : formatValue(reading.value) + ', ' + formatAge(reading.age_s);
+      if (reading.status === 'ok') return shown;
+      const problem = homeStatusText[reading.status] || '';
+      return shown && problem ? problem + ' Last value: ' + shown + '.' : problem;
+    }
+
+    function setHomeBadge(kind, text) {
+      homeBadge.textContent = text;
+      homeBadge.className = 'fw-badge fw-badge--' + kind;
+    }
+
+    function renderHome(data, fillForm) {
+      if (fillForm) {
+        homeUrl.value = data.url;
+        homeToken.value = '';
+        homeBattery.value = data.battery_entity;
+        homeBoiler.value = data.boiler_entity;
+        homeInterval.value = String(data.interval);
+      }
+      homeToken.placeholder = data.token_set ? 'Saved' : '';
+      homeTokenHint.textContent = data.token_set
+        ? 'Leave empty to keep the saved token.'
+        : 'In Home Assistant, open your profile, go to Security and create a long-lived access token.';
+
+      document.getElementById('home-battery-status').textContent =
+        describeReading(data.battery, v => formatNumber(v, 0) + '%');
+      document.getElementById('home-boiler-status').textContent =
+        describeReading(data.boiler, v => formatNumber(toUnit(v, currentTempUnit), 1) + ' °' + currentTempUnit);
+
+      homeFetchBtn.disabled = !data.configured;
+      homeClearBtn.disabled = !data.configured;
+
+      const used = [data.battery.status, data.boiler.status].filter(s => s !== 'not_set');
+      if (!data.configured) setHomeBadge('unknown', 'Not set up');
+      else if (used.every(s => s === 'ok')) setHomeBadge('ok', 'Connected');
+      else if (used.every(s => s === 'ok' || s === 'pending')) setHomeBadge('unknown', 'Connecting…');
+      else setHomeBadge('warn', 'Check settings');
+    }
+
+    async function pollHome() {
+      try {
+        const res = await fetch('/api/home', { cache: 'no-store' });
+        if (!res.ok) throw new Error('bad status');
+        renderHome(await res.json(), !homeLoaded);
+        homeLoaded = true;
+      } catch (e) {
+        setHomeBadge('unknown', 'Device not responding');
+      }
+    }
+
+    function clearHomeErrors() {
+      homeForm.querySelectorAll('[aria-invalid]').forEach(el => el.removeAttribute('aria-invalid'));
+    }
+
+    homeForm.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      clearHomeErrors();
+      homeSaveBtn.disabled = true;
+      homeMessage.textContent = 'Saving…';
+      try {
+        // Sent as a form body, so the token never appears in a URL.
+        const res = await fetch('/api/home', { method: 'POST', body: new URLSearchParams(new FormData(homeForm)) });
+        const json = await res.json();
+        if (res.ok) {
+          renderHome(json, true);
+          homeMessage.textContent = 'Saved.';
+          setTimeout(pollHome, 1500);
+        } else {
+          const [field, text] = homeErrors[json.error] || [null, 'The device did not accept these settings.'];
+          homeMessage.textContent = text;
+          if (field) {
+            field.setAttribute('aria-invalid', 'true');
+            field.focus();
+          }
+        }
+      } catch (e) {
+        homeMessage.textContent = "Couldn't save. Check your connection to the device and try again.";
+      }
+      homeSaveBtn.disabled = false;
+    });
+
+    async function homeAction(path, done) {
+      try {
+        const res = await fetch(path, { method: 'POST' });
+        if (!res.ok) throw new Error('bad status');
+        homeMessage.textContent = done;
+      } catch (e) {
+        homeMessage.textContent = 'The device did not respond. Try again.';
+      }
+    }
+
+    homeFetchBtn.addEventListener('click', async () => {
+      await homeAction('/api/home/fetch', 'Updating…');
+      setTimeout(async () => {
+        await pollHome();
+        if (homeMessage.textContent === 'Updating…') homeMessage.textContent = '';
+      }, 1500);
+    });
+
+    homeClearBtn.addEventListener('click', async () => {
+      if (!confirm('Remove the Home Assistant address, token and entities from this device?')) return;
+      clearHomeErrors();
+      await homeAction('/api/home/clear', 'Disconnected.');
+      homeLoaded = false;
+      await pollHome();
+    });
+
     async function pollState() {
       try {
         const res = await fetch('/api/state', { cache: 'no-store' });
@@ -236,5 +400,8 @@
     document.getElementById('footer-ip').textContent = 'Device: ' + window.location.host;
 
     // Poll local state every 5s, which includes the backend's OTA status
-    setInterval(pollState, 5000);
+    setInterval(() => {
+      pollState();
+      if (tabPanels.home.classList.contains('tab-panel--active')) pollHome();
+    }, 5000);
     pollState();

@@ -26,6 +26,7 @@
       <div class="tabs">
         <div class="tab-buttons" role="tablist">
           <button class="tab-btn tab-btn--active" data-tab="env" role="tab" id="tab-btn-env" aria-controls="tab-env" aria-selected="true">Environment</button>
+          <button class="tab-btn" data-tab="home" role="tab" id="tab-btn-home" aria-controls="tab-home" aria-selected="false">Home Assistant</button>
           <button class="tab-btn" data-tab="fw" role="tab" id="tab-btn-fw" aria-controls="tab-fw" aria-selected="false">Firmware &amp; updates</button>
         </div>
 
@@ -39,8 +40,8 @@
                   <div class="card-subtitle">Live sensor snapshot</div>
                 </div>
                 <div class="unit-toggle" role="group" aria-label="Temperature unit">
-                  <button class="unit-btn unit-btn--active" data-unit="F" aria-pressed="true">°F</button>
-                  <button class="unit-btn" data-unit="C" aria-pressed="false">°C</button>
+                  <button class="unit-btn unit-btn--active" data-unit="C" aria-pressed="true">°C</button>
+                  <button class="unit-btn" data-unit="F" aria-pressed="false">°F</button>
                 </div>
               </div>
               <div class="metrics-grid" id="metrics"></div>
@@ -48,6 +49,67 @@
                 <div class="chip" id="chip-last-updated">Last updated: —</div>
               </div>
             </div>
+          </div>
+
+          <!-- Home Assistant tab -->
+          <div class="tab-panel" id="tab-home" role="tabpanel" aria-labelledby="tab-btn-home">
+            <form class="card" id="home-form" autocomplete="off" novalidate>
+              <div class="card-header">
+                <div>
+                  <div class="card-title">Home Assistant</div>
+                  <div class="card-subtitle">Show your battery and boiler on the display</div>
+                </div>
+                <div id="home-badge" class="fw-badge fw-badge--unknown">Loading…</div>
+              </div>
+
+              <div class="field">
+                <label for="home-url">Address</label>
+                <input id="home-url" name="url" type="text" inputmode="url" autocapitalize="off" spellcheck="false"
+                       placeholder="192.168.1.10" aria-describedby="home-url-hint">
+                <p class="field-hint" id="home-url-hint">Port 8123 is used if you don't enter one.</p>
+              </div>
+
+              <div class="field">
+                <label for="home-token">Access token</label>
+                <input id="home-token" name="token" type="password" autocomplete="new-password" spellcheck="false"
+                       aria-describedby="home-token-hint">
+                <p class="field-hint" id="home-token-hint"></p>
+              </div>
+
+              <div class="field-row">
+                <div class="field">
+                  <label for="home-battery">Battery entity</label>
+                  <input id="home-battery" name="battery_entity" type="text" autocapitalize="off" spellcheck="false"
+                         placeholder="sensor.battery_level" aria-describedby="home-battery-status">
+                  <p class="field-hint" id="home-battery-status"></p>
+                </div>
+                <div class="field">
+                  <label for="home-boiler">Boiler temperature entity</label>
+                  <input id="home-boiler" name="boiler_entity" type="text" autocapitalize="off" spellcheck="false"
+                         placeholder="sensor.boiler_temperature" aria-describedby="home-boiler-status">
+                  <p class="field-hint" id="home-boiler-status"></p>
+                </div>
+              </div>
+
+              <div class="field">
+                <label for="home-interval">Update every</label>
+                <select id="home-interval" name="interval">
+                  <option value="30">30 seconds</option>
+                  <option value="60" selected>1 minute</option>
+                  <option value="300">5 minutes</option>
+                  <option value="900">15 minutes</option>
+                  <option value="1800">30 minutes</option>
+                  <option value="3600">1 hour</option>
+                </select>
+              </div>
+
+              <div class="fw-actions">
+                <button type="submit" class="fw-btn" id="home-save-btn">Save</button>
+                <button type="button" class="fw-btn fw-btn--secondary" id="home-fetch-btn" disabled>Update now</button>
+                <button type="button" class="fw-btn fw-btn--secondary" id="home-clear-btn" disabled>Disconnect</button>
+              </div>
+              <div class="fw-status-text" id="home-message" role="status" aria-live="polite"></div>
+            </form>
           </div>
 
           <!-- Firmware tab -->

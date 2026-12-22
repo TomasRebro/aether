@@ -144,7 +144,7 @@ Release firmware can't be flashed over Wi-Fi. To iterate over Wi-Fi, flash `aeth
 
 ### Normal operation
 
-Once powered, Aether reads the SEN66 and refreshes both the on-device display and the local web dashboard. Temperature can be shown in either **Fahrenheit** or **Celsius**.
+Once powered, Aether reads the SEN66 and refreshes both the on-device display and the local web dashboard. Temperature is shown in **Celsius** by default and can be switched to **Fahrenheit**. The display can also show a battery level and a boiler temperature [from Home Assistant](#showing-home-assistant-values-on-the-display).
 
 ### Wi-Fi setup and behavior
 
@@ -172,8 +172,20 @@ When Aether is on your network, it serves a local browser-based dashboard direct
 
 - A live environment view for sensor readings
 - Temperature unit switching
+- Home Assistant settings for the battery and boiler values on the display
 - Firmware version and update status
 - A way to trigger firmware updates from the device UI
+
+### Showing Home Assistant values on the display
+
+Aether can read a battery level and a boiler temperature from Home Assistant and show them on its display:
+
+1. In Home Assistant, open your profile, go to **Security**, and create a **long-lived access token**.
+2. Open Aether's [local web UI](#local-web-ui) and go to the **Home Assistant** tab.
+3. Enter Home Assistant's address (e.g. `192.168.1.10`), the token, and the entity IDs to show (e.g. `sensor.battery_level`).
+4. Choose how often to update, from every 30 seconds to every hour, and save.
+
+The token is stored on the device, unencrypted, and is never shown again. The local web UI uses plain HTTP, so save the token only on a network you trust. A factory reset erases it.
 
 ### Home Assistant & ESPHome API
 

@@ -20,9 +20,9 @@
 #include "Inter_Bold9pt7b.h"
 #include "Inter_ExtraBold_Device_Information_Subset18pt7b.h"
 #include "Inter_ExtraBold_Factory_Reset_Subset20pt7b.h"
-#include "Satoshi_800_Logo_Subset22pt7b.h"
 #include "aether_epaper_layout.h"
 #include "aether_epaper_dashboard.h"
+#include "aether_epaper_boot.h"
 
 namespace aether
 {
@@ -68,26 +68,17 @@ namespace aether
     static bool g_display_faulted = false;
     static unsigned long g_display_fault_ms = 0;
 
-    // --- Cached Layout Data ---
-    struct BootWordmarkLayout
-    {
-      int baseline_y, left_x, slash_1_x, slash_2_x, right_x;
-    };
-    static BootWordmarkLayout g_boot_layout = {0, 0, 0, 0, 0};
-
     // --- Cached readings (stored in °C internally) ---
     static float g_co2 = NAN, g_temp = NAN, g_rh = NAN;
     static float g_pm1 = NAN, g_pm25 = NAN, g_pm4 = NAN, g_pm10 = NAN;
     static float g_voc = NAN, g_nox = NAN;
 
-    // Placeholders until these are read from Home Assistant.
-    static constexpr float MOCK_BATTERY_PCT = 60.0f;
-    static constexpr float MOCK_BOILER_C = 54.5f;
+    // From Home Assistant; NAN when not set up or unavailable
+    static float g_battery_pct = NAN, g_boiler_c = NAN;
 
     // --- Config ---
     static constexpr unsigned long NORMAL_REFRESH_MS = 5000;
     static constexpr unsigned long BOOT_FRAME_MS = 500;
-    static constexpr uint8_t BOOT_SLASH_FRAME_COUNT = 4;
     static constexpr unsigned long BOOT_TIMEOUT_MS = 75000;
     static constexpr unsigned long FULL_REFRESH_INTERVAL_MS = 24UL * 60 * 60 * 1000; // clears ghosting
     static constexpr unsigned long RESET_CONFIRM_TIMEOUT_MS = 30000;
@@ -141,13 +132,14 @@ namespace aether
 
     // --- Paged Rendering Helper ---
     template <typename F>
-    inline void render_paged(bool full_refresh, F &&draw_func)
+    inline void render_paged(bool full_refresh, F &&draw_func,
+                             int x = 0, int y = 0, int width = 416, int height = 240)
     {
       const unsigned long started = millis();
       if (full_refresh)
         display.setFullWindow();
       else
-        display.setPartialWindow(0, 0, display.width(), display.height());
+        display.setPartialWindow(x, y, width, height);
 
       display.firstPage();
       do
@@ -179,29 +171,6 @@ namespace aether
       note_render_time(init_started);
       display.setRotation(1);
 
-      // Calculate boot layout once
-      display.setFont(&Satoshi_800_subset22pt7b);
-      int16_t x1, y1;
-      uint16_t w, h;
-      display.getTextBounds("Syntropy // Labs", 0, 0, &x1, &y1, &w, &h);
-      int baseline_y = display.height() / 2 - y1 - static_cast<int>(h) / 2;
-
-      auto text_adv = [](const char *text)
-      {
-        int adv = 0;
-        for (const char *p = text; p && *p; ++p)
-          adv += Satoshi_800_subset22pt7b.glyph[*p - Satoshi_800_subset22pt7b.first].xAdvance;
-        return adv;
-      };
-
-      int left_adv = text_adv("Syntropy ");
-      int slash_adv = Satoshi_800_subset22pt7b.glyph['/' - Satoshi_800_subset22pt7b.first].xAdvance;
-      int right_adv = text_adv(" Labs");
-      int total_w = left_adv + (slash_adv * 2) + right_adv;
-
-      int left_x = display.width() / 2 - total_w / 2;
-      g_boot_layout = {baseline_y, left_x, left_x + left_adv, left_x + left_adv + slash_adv, left_x + left_adv + (slash_adv * 2)};
-
       s_inited = true;
     }
 
@@ -218,60 +187,21 @@ namespace aether
              aether_epaper_layout::has_real_value(g_nox);
     }
 
-    inline void draw_boot_content(uint8_t frame)
-    {
-      display.setTextColor(GxEPD_BLACK);
-      aether_epaper_layout::print_left(display, g_boot_layout.left_x, g_boot_layout.baseline_y, &Satoshi_800_subset22pt7b, "Syntropy ");
-
-      static constexpr const char *SLASHES[4] = {"//", " /", "  ", "/ "};
-      const char *s = SLASHES[frame % 4];
-      if (s[0] == '/')
-        aether_epaper_layout::print_left(display, g_boot_layout.slash_1_x, g_boot_layout.baseline_y, &Satoshi_800_subset22pt7b, "/");
-      if (s[1] == '/')
-        aether_epaper_layout::print_left(display, g_boot_layout.slash_2_x, g_boot_layout.baseline_y, &Satoshi_800_subset22pt7b, "/");
-
-      aether_epaper_layout::print_left(display, g_boot_layout.right_x, g_boot_layout.baseline_y, &Satoshi_800_subset22pt7b, " Labs");
-    }
-
     // --- High-Level Renderers ---
     inline void render_boot(uint8_t frame, bool full)
     {
-      if (full)
-      {
-        render_paged(true, [frame]()
-                     {
-          display.fillScreen(GxEPD_WHITE);
-          draw_boot_content(frame); });
-      }
-      else
-      {
-        int px = g_boot_layout.slash_1_x - 12, py = g_boot_layout.baseline_y - 40;
-        int pw = (g_boot_layout.right_x - g_boot_layout.slash_1_x) + 24, ph = 60;
-
-        const unsigned long started = millis();
-        display.setPartialWindow(px, py, pw, ph);
-        display.firstPage();
-        do
-        {
-          display.fillRect(px, py, pw, ph, GxEPD_WHITE);
-          static constexpr const char *SLASHES[4] = {"//", " /", "  ", "/ "};
-          const char *s = SLASHES[frame % 4];
-          display.setTextColor(GxEPD_BLACK);
-          if (s[0] == '/')
-            aether_epaper_layout::print_left(display, g_boot_layout.slash_1_x, g_boot_layout.baseline_y, &Satoshi_800_subset22pt7b, "/");
-          if (s[1] == '/')
-            aether_epaper_layout::print_left(display, g_boot_layout.slash_2_x, g_boot_layout.baseline_y, &Satoshi_800_subset22pt7b, "/");
-          esphome::App.feed_wdt();
-        } while (display.nextPage());
-        note_render_time(started);
-      }
+      using namespace aether_epaper_boot;
+      // After the first full refresh, only the moving part is refreshed.
+      render_paged(full, [frame]()
+                   { render_boot_frame(display, frame); },
+                   kWaveX, kWaveY, kWaveWidth, kWaveHeight);
     }
 
     inline aether_epaper_dashboard::DashboardView current_dashboard_view()
     {
       return aether_epaper_dashboard::make_dashboard_view(
           {g_co2, g_temp, g_rh, g_pm1, g_pm25, g_pm4, g_pm10, g_voc, g_nox},
-          {MOCK_BATTERY_PCT, MOCK_BOILER_C}, g_use_f);
+          {g_battery_pct, g_boiler_c}, g_use_f);
     }
 
     inline void render_normal(bool full)
@@ -565,7 +495,7 @@ namespace aether
       return false;
     }
 
-    inline void tick_and_draw(float co2, float temp, float rh, float pm1, float pm25, float pm4, float pm10, float voc, float nox, bool use_f)
+    inline void tick_and_draw(float co2, float temp, float rh, float pm1, float pm25, float pm4, float pm10, float voc, float nox, float battery_pct, float boiler_c, bool use_f)
     {
       init_once();
       g_co2 = co2;
@@ -577,6 +507,8 @@ namespace aether
       g_pm10 = pm10;
       g_voc = voc;
       g_nox = nox;
+      g_battery_pct = battery_pct;
+      g_boiler_c = boiler_c;
       g_use_f = use_f;
 
       unsigned long now = millis();
@@ -615,7 +547,7 @@ namespace aether
 
         if (now - g_last_boot_frame_ms >= BOOT_FRAME_MS)
         {
-          g_boot_frame = (g_boot_frame + 1) % BOOT_SLASH_FRAME_COUNT;
+          g_boot_frame = (g_boot_frame + 1) % aether_epaper_boot::kFrameCount;
           render_boot(g_boot_frame, false);
           g_last_boot_frame_ms = now;
         }

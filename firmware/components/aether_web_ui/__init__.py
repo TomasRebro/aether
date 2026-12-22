@@ -2,7 +2,7 @@ import os
 import esphome.codegen as cg
 import esphome.config_validation as cv
 from esphome.const import CONF_ID
-from esphome.components import sensor, web_server_base, update, select
+from esphome.components import sensor, web_server_base, update, select, aether_home
 
 # Make sure web_server_base and update core are loaded
 AUTO_LOAD = ["web_server_base", "update"]
@@ -48,6 +48,7 @@ CONF_VOC = "voc"
 CONF_NOX = "nox"
 CONF_FW_UPDATE = "fw_update"
 CONF_TEMP_UNIT_SWITCH = "temp_unit_switch"
+CONF_HOME = "home"
 
 CONFIG_SCHEMA = cv.Schema(
     {
@@ -63,6 +64,7 @@ CONFIG_SCHEMA = cv.Schema(
         cv.Required(CONF_VOC): cv.use_id(sensor.Sensor),
         cv.Required(CONF_NOX): cv.use_id(sensor.Sensor),
         cv.Required(CONF_TEMP_UNIT_SWITCH): cv.use_id(select.Select),
+        cv.Required(CONF_HOME): cv.use_id(aether_home.AetherHome),
 
         # Optional link to the update entity created by:
         # update:
@@ -95,6 +97,10 @@ async def to_code(config):
     # Wire up the temp unit select
     sw = await cg.get_variable(config[CONF_TEMP_UNIT_SWITCH])
     cg.add(var.set_temp_unit_switch(sw))
+
+    # Wire up the Home Assistant client
+    home = await cg.get_variable(config[CONF_HOME])
+    cg.add(var.set_home(home))
 
     if CONF_FW_UPDATE in config:
         fw = await cg.get_variable(config[CONF_FW_UPDATE])

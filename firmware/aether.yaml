@@ -12,13 +12,13 @@ esphome:
     - components/aether_epaper/aether_epaper.h
     - components/aether_epaper/aether_epaper_layout.h
     - components/aether_epaper/aether_epaper_dashboard.h
+    - components/aether_epaper/aether_epaper_boot.h
     - components/aether_epaper/fonts/Inter_Bold9pt7b.h
     - components/aether_epaper/fonts/Inter_Bold12pt7b.h
     - components/aether_epaper/fonts/Inter_Bold18pt7b.h
     - components/aether_epaper/fonts/Inter_Dashboard_Fonts.h
     - components/aether_epaper/fonts/Inter_ExtraBold_Device_Information_Subset18pt7b.h
     - components/aether_epaper/fonts/Inter_ExtraBold_Factory_Reset_Subset20pt7b.h
-    - components/aether_epaper/fonts/Satoshi_800_Logo_Subset22pt7b.h
 
   on_boot:
     priority: -100 # Run after all sensors/components are initialized
@@ -74,7 +74,7 @@ select:
     options:
       - "Fahrenheit"
       - "Celsius"
-    initial_option: "Fahrenheit"
+    initial_option: "Celsius"
     optimistic: true
     restore_value: true
     icon: "mdi:thermometer"
@@ -162,7 +162,7 @@ external_components:
   - source:
       type: local
       path: components
-    components: [aether_web_ui]
+    components: [aether_web_ui, aether_home]
 
 # ─── Buses ─────────────────────────────────────────────────────────────────────
 
@@ -217,6 +217,10 @@ sensor:
       id: rh
       name: "Humidity"
 
+# ── Home Assistant values on the display (set up in the web UI) ────────────────
+aether_home:
+  id: home_values
+
 # ── Aether custom UI component (external) ───────────────────────────────────────
 aether_web_ui:
   co2: co2
@@ -230,6 +234,7 @@ aether_web_ui:
   nox: nox_index
   fw_update: aether_fw_update
   temp_unit_switch: temp_unit_select
+  home: home_values
 
 # ─── Main UI / E-paper render loop ────────────────────────────────────────────
 
@@ -247,5 +252,7 @@ interval:
             id(pm10_0).state,
             id(voc_index).state,
             id(nox_index).state,
-            id(temp_unit_select).current_option() != "Celsius"
+            id(home_values).battery().value,
+            id(home_values).boiler().value,
+            id(temp_unit_select).current_option() == "Fahrenheit"
           );
