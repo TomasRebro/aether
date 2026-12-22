@@ -23,7 +23,6 @@
       'Show your battery and boiler on the display': 'Zobrazenie batérie a bojlera na displeji',
       'Loading…': 'Načítava sa…',
       'Address': 'Adresa',
-      "Port 8123 is used if you don't enter one (443 for https).": 'Ak nezadáte port, použije sa 8123 (pri https 443).',
       'Access token': 'Prístupový token',
       'Battery entity': 'Entita batérie',
       'Boiler temperature entity': 'Entita teploty bojlera',
