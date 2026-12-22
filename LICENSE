@@ -14,8 +14,8 @@ This repository is licensed per directory:
   whose full text follows.
 
 Third-party components keep their own licenses. That includes the fonts in
-firmware/components/aether_epaper/fonts/ (Inter, and Satoshi from Indian
-Type Foundry) and the libraries the firmware is built with.
+firmware/components/aether_epaper/fonts/ (Inter) and the libraries the
+firmware is built with.
 
 =======================================================================
 

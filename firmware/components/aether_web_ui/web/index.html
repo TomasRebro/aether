@@ -14,19 +14,27 @@
           <div class="pill"></div>
           <div>
             <h1>Aether</h1>
-            <p class="subtitle">Local live view · Air quality telemetry</p>
+            <p class="subtitle" data-t>Local live view · Air quality telemetry</p>
           </div>
         </div>
-        <div class="status-chip">
-          <span class="status-dot"></span>
-          <span id="status-text">Live</span>
+        <div class="header-tools">
+          <div class="unit-toggle" role="group" aria-label="Language" data-t-label>
+            <button class="unit-btn lang-btn unit-btn--active" data-lang="en" lang="en" title="English" aria-pressed="true">EN</button>
+            <button class="unit-btn lang-btn" data-lang="sk" lang="sk" title="Slovenčina" aria-pressed="false">SK</button>
+          </div>
+          <div class="status-chip">
+            <span class="status-dot"></span>
+            <span id="status-text" data-t>Live</span>
+          </div>
         </div>
       </div>
 
       <div class="tabs">
         <div class="tab-buttons" role="tablist">
-          <button class="tab-btn tab-btn--active" data-tab="env" role="tab" id="tab-btn-env" aria-controls="tab-env" aria-selected="true">Environment</button>
-          <button class="tab-btn" data-tab="fw" role="tab" id="tab-btn-fw" aria-controls="tab-fw" aria-selected="false">Firmware &amp; updates</button>
+          <button class="tab-btn tab-btn--active" data-tab="env" role="tab" id="tab-btn-env" aria-controls="tab-env" aria-selected="true" data-t>Environment</button>
+          <button class="tab-btn" data-tab="home" role="tab" id="tab-btn-home" aria-controls="tab-home" aria-selected="false">Home Assistant</button>
+          <button class="tab-btn" data-tab="net" role="tab" id="tab-btn-net" aria-controls="tab-net" aria-selected="false" data-t>Network</button>
+          <button class="tab-btn" data-tab="fw" role="tab" id="tab-btn-fw" aria-controls="tab-fw" aria-selected="false" data-t>Firmware &amp; updates</button>
         </div>
 
         <div class="tab-panels">
@@ -35,12 +43,12 @@
             <div class="card">
               <div class="card-header">
                 <div>
-                  <div class="card-title">Environment</div>
-                  <div class="card-subtitle">Live sensor snapshot</div>
+                  <div class="card-title" data-t>Environment</div>
+                  <div class="card-subtitle" data-t>Live sensor snapshot</div>
                 </div>
-                <div class="unit-toggle" role="group" aria-label="Temperature unit">
-                  <button class="unit-btn unit-btn--active" data-unit="F" aria-pressed="true">°F</button>
-                  <button class="unit-btn" data-unit="C" aria-pressed="false">°C</button>
+                <div class="unit-toggle" role="group" aria-label="Temperature unit" data-t-label>
+                  <button class="unit-btn unit-btn--active" data-unit="C" aria-pressed="true">°C</button>
+                  <button class="unit-btn" data-unit="F" aria-pressed="false">°F</button>
                 </div>
               </div>
               <div class="metrics-grid" id="metrics"></div>
@@ -50,41 +58,150 @@
             </div>
           </div>
 
+          <!-- Home Assistant tab -->
+          <div class="tab-panel" id="tab-home" role="tabpanel" aria-labelledby="tab-btn-home">
+            <form class="card" id="home-form" autocomplete="off" novalidate>
+              <div class="card-header">
+                <div>
+                  <div class="card-title">Home Assistant</div>
+                  <div class="card-subtitle" data-t>Show your battery and boiler on the display</div>
+                </div>
+                <div id="home-badge" class="fw-badge fw-badge--unknown" data-t>Loading…</div>
+              </div>
+
+              <div class="field">
+                <label for="home-url" data-t>Address</label>
+                <input id="home-url" name="url" type="text" inputmode="url" autocapitalize="off" spellcheck="false"
+                       placeholder="192.168.1.10">
+              </div>
+
+              <div class="field">
+                <label for="home-token" data-t>Access token</label>
+                <input id="home-token" name="token" type="password" autocomplete="new-password" spellcheck="false"
+                       aria-describedby="home-token-hint">
+                <p class="field-hint" id="home-token-hint"></p>
+              </div>
+
+              <div class="field-row">
+                <div class="field">
+                  <label for="home-battery" data-t>Battery entity</label>
+                  <input id="home-battery" name="battery_entity" type="text" autocapitalize="off" spellcheck="false"
+                         placeholder="sensor.battery_level" aria-describedby="home-battery-status">
+                  <p class="field-hint" id="home-battery-status"></p>
+                </div>
+                <div class="field">
+                  <label for="home-boiler" data-t>Boiler temperature entity</label>
+                  <input id="home-boiler" name="boiler_entity" type="text" autocapitalize="off" spellcheck="false"
+                         placeholder="sensor.boiler_temperature" aria-describedby="home-boiler-status">
+                  <p class="field-hint" id="home-boiler-status"></p>
+                </div>
+              </div>
+
+              <div class="field">
+                <label for="home-interval" data-t>Update every</label>
+                <select id="home-interval" name="interval">
+                  <option value="30" data-t>30 seconds</option>
+                  <option value="60" selected data-t>1 minute</option>
+                  <option value="300" data-t>5 minutes</option>
+                  <option value="900" data-t>15 minutes</option>
+                  <option value="1800" data-t>30 minutes</option>
+                  <option value="3600" data-t>1 hour</option>
+                </select>
+              </div>
+
+              <div class="fw-actions">
+                <button type="submit" class="fw-btn" id="home-save-btn" data-t>Save</button>
+                <button type="button" class="fw-btn fw-btn--secondary" id="home-fetch-btn" disabled data-t>Update now</button>
+                <button type="button" class="fw-btn fw-btn--secondary" id="home-clear-btn" disabled data-t>Disconnect</button>
+              </div>
+              <div class="fw-status-text" id="home-message" role="status" aria-live="polite"></div>
+            </form>
+          </div>
+
+          <!-- Network tab -->
+          <div class="tab-panel" id="tab-net" role="tabpanel" aria-labelledby="tab-btn-net">
+            <form class="card" id="net-form" autocomplete="off" novalidate>
+              <div class="card-header">
+                <div>
+                  <div class="card-title" data-t>Network</div>
+                  <div class="card-subtitle" id="net-summary"></div>
+                </div>
+                <div class="unit-toggle" role="group" aria-label="IP address" data-t-label>
+                  <button type="button" class="unit-btn net-mode-btn unit-btn--active" data-mode="dhcp" aria-pressed="true">DHCP</button>
+                  <button type="button" class="unit-btn net-mode-btn" data-mode="static" aria-pressed="false" data-t>Static</button>
+                </div>
+              </div>
+              <input type="hidden" id="net-mode" name="mode" value="dhcp">
+
+              <p class="field-hint net-intro" id="net-intro"></p>
+
+              <div id="net-static" hidden>
+                <div class="field-row">
+                  <div class="field">
+                    <label for="net-ip" data-t>IP address</label>
+                    <input id="net-ip" name="ip" type="text" inputmode="decimal" autocapitalize="off" spellcheck="false" placeholder="192.168.1.50">
+                  </div>
+                  <div class="field">
+                    <label for="net-subnet" data-t>Subnet mask</label>
+                    <input id="net-subnet" name="subnet" type="text" inputmode="decimal" autocapitalize="off" spellcheck="false" placeholder="255.255.255.0">
+                  </div>
+                  <div class="field">
+                    <label for="net-gateway" data-t>Gateway (router)</label>
+                    <input id="net-gateway" name="gateway" type="text" inputmode="decimal" autocapitalize="off" spellcheck="false" placeholder="192.168.1.1">
+                  </div>
+                  <div class="field">
+                    <label for="net-dns1" data-t>DNS server (optional)</label>
+                    <input id="net-dns1" name="dns1" type="text" inputmode="decimal" autocapitalize="off" spellcheck="false" placeholder="192.168.1.1">
+                  </div>
+                  <div class="field">
+                    <label for="net-dns2" data-t>Second DNS server (optional)</label>
+                    <input id="net-dns2" name="dns2" type="text" inputmode="decimal" autocapitalize="off" spellcheck="false" placeholder="1.1.1.1">
+                  </div>
+                </div>
+              </div>
+
+              <div class="fw-actions">
+                <button type="submit" class="fw-btn" id="net-save-btn" data-t>Save</button>
+              </div>
+              <div class="fw-status-text" id="net-message" role="status" aria-live="polite"></div>
+            </form>
+          </div>
+
           <!-- Firmware tab -->
           <div class="tab-panel" id="tab-fw" role="tabpanel" aria-labelledby="tab-btn-fw">
             <div class="firmware-card">
               <div class="firmware-inner">
                 <div class="fw-pill">
                   <div class="fw-pill-dot"></div>
-                  <span>Firmware</span>
+                  <span data-t>Firmware</span>
                 </div>
 
                 <div class="fw-title-row">
-                  <h2 class="fw-title">Firmware & Updates</h2>
-                  <div id="fw-badge" class="fw-badge fw-badge--unknown">Checking…</div>
+                  <h2 class="fw-title" data-t>Firmware & Updates</h2>
+                  <div id="fw-badge" class="fw-badge fw-badge--unknown" data-t>Checking…</div>
                 </div>
 
-                <p class="fw-sub">
+                <p class="fw-sub" data-t>
                   Manage firmware here when your Aether is on your home network.
                   When an update is available, click the button below and the
                   device will download and install it over Wi-Fi.
                 </p>
 
                 <div class="fw-meta">
-                  <span>Current firmware: <strong id="fw-current">—</strong></span>
-                  <span>Latest available: <strong id="fw-latest">—</strong></span>
+                  <span><span data-t>Current firmware:</span> <strong id="fw-current">—</strong></span>
+                  <span><span data-t>Latest available:</span> <strong id="fw-latest">—</strong></span>
                 </div>
 
                 <div class="fw-actions">
-                  <button type="button" class="fw-btn fw-btn--secondary" id="fw-check-btn">
+                  <button type="button" class="fw-btn fw-btn--secondary" id="fw-check-btn" data-t>
                     Check for updates
                   </button>
-                  <button type="button" class="fw-btn" id="fw-update-btn" disabled>
+                  <button type="button" class="fw-btn" id="fw-update-btn" disabled data-t>
                     Update firmware
                   </button>
                 </div>
 
-                <div class="fw-status-text" id="fw-status-text" role="status" aria-live="polite">
+                <div class="fw-status-text" id="fw-status-text" role="status" aria-live="polite" data-t>
                   Checking for updates…
                 </div>
               </div>
@@ -99,6 +216,7 @@
     </div>
   </div>
 
+  <script src="i18n.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

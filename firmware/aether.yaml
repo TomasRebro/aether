@@ -11,14 +11,16 @@ esphome:
   includes:
     - components/aether_epaper/aether_epaper.h
     - components/aether_epaper/aether_epaper_layout.h
+    - components/aether_epaper/aether_epaper_text.h
+    - components/aether_epaper/aether_epaper_dashboard.h
+    - components/aether_epaper/aether_epaper_boot.h
+    - components/aether_epaper/aether_epaper_gift.h
     - components/aether_epaper/fonts/Inter_Bold9pt7b.h
     - components/aether_epaper/fonts/Inter_Bold12pt7b.h
     - components/aether_epaper/fonts/Inter_Bold18pt7b.h
-    - components/aether_epaper/fonts/Inter_Bold_Tabular18pt7b.h
-    - components/aether_epaper/fonts/Inter_Bold_Tabular24pt7b.h
+    - components/aether_epaper/fonts/Inter_Dashboard_Fonts.h
     - components/aether_epaper/fonts/Inter_ExtraBold_Device_Information_Subset18pt7b.h
     - components/aether_epaper/fonts/Inter_ExtraBold_Factory_Reset_Subset20pt7b.h
-    - components/aether_epaper/fonts/Satoshi_800_Logo_Subset22pt7b.h
 
   on_boot:
     priority: -100 # Run after all sensors/components are initialized
@@ -74,10 +76,20 @@ select:
     options:
       - "Fahrenheit"
       - "Celsius"
-    initial_option: "Fahrenheit"
+    initial_option: "Celsius"
     optimistic: true
     restore_value: true
     icon: "mdi:thermometer"
+  - platform: template
+    name: "Language" # of the display and the web UI
+    id: language_select
+    options:
+      - "English"
+      - "Slovak"
+    initial_option: "English"
+    optimistic: true
+    restore_value: true
+    icon: "mdi:translate"
 
 api:
   reboot_timeout: 0s
@@ -136,6 +148,12 @@ binary_sensor:
           - lambda: |-
               aether::aether_epaper::on_short_press();
       - timing:
+          - ON for 1200ms to 2900ms
+        invalid_cooldown: 100ms # the short press that opens the info screen precedes it
+        then:
+          - lambda: |-
+              aether::aether_epaper::on_medium_press();
+      - timing:
           - ON for at least 3s
         then:
           - lambda: |-
@@ -162,7 +180,7 @@ external_components:
   - source:
       type: local
       path: components
-    components: [aether_web_ui]
+    components: [aether_web_ui, aether_home, aether_network]
 
 # ─── Buses ─────────────────────────────────────────────────────────────────────
 
@@ -217,6 +235,14 @@ sensor:
       id: rh
       name: "Humidity"
 
+# ── Home Assistant values on the display (set up in the web UI) ────────────────
+aether_home:
+  id: home_values
+
+# ── DHCP or a static IP address (set up in the web UI) ─────────────────────────
+aether_network:
+  id: network_settings
+
 # ── Aether custom UI component (external) ───────────────────────────────────────
 aether_web_ui:
   co2: co2
@@ -230,6 +256,9 @@ aether_web_ui:
   nox: nox_index
   fw_update: aether_fw_update
   temp_unit_switch: temp_unit_select
+  language_select: language_select
+  home: home_values
+  network: network_settings
 
 # ─── Main UI / E-paper render loop ────────────────────────────────────────────
 
@@ -247,5 +276,9 @@ interval:
             id(pm10_0).state,
             id(voc_index).state,
             id(nox_index).state,
-            id(temp_unit_select).current_option() != "Celsius"
+            id(home_values).battery().value,
+            id(home_values).boiler().value,
+            id(temp_unit_select).current_option() == "Fahrenheit",
+            id(language_select).current_option() == "Slovak" ? aether::aether_epaper_text::LANG_SK
+                                                             : aether::aether_epaper_text::LANG_EN
           );

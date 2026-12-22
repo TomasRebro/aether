@@ -12,18 +12,15 @@
 // ESPHome includes
 #include "esphome/core/application.h"
 #include "esphome/core/log.h"
+#include "esphome/core/preferences.h"
 #include "esphome/components/wifi/wifi_component.h"
 
 // Layout and Fonts
-#include "Inter_Bold12pt7b.h"
-#include "Inter_Bold18pt7b.h"
-#include "Inter_Bold9pt7b.h"
-#include "Inter_Bold_Tabular18pt7b.h"
-#include "Inter_Bold_Tabular24pt7b.h"
-#include "Inter_ExtraBold_Device_Information_Subset18pt7b.h"
-#include "Inter_ExtraBold_Factory_Reset_Subset20pt7b.h"
-#include "Satoshi_800_Logo_Subset22pt7b.h"
+#include "aether_epaper_text.h"
 #include "aether_epaper_layout.h"
+#include "aether_epaper_dashboard.h"
+#include "aether_epaper_boot.h"
+#include "aether_epaper_gift.h"
 
 namespace aether
 {
@@ -49,7 +46,8 @@ namespace aether
       MODE_BOOT,
       MODE_NORMAL,
       MODE_INFO,
-      MODE_RESET
+      MODE_RESET,
+      MODE_GIFT
     };
 
     static const char *const EPD_TAG = "aether_epaper";
@@ -57,6 +55,7 @@ namespace aether
     static bool s_inited = false;
     static DisplayMode g_display_mode = MODE_BOOT;
     static bool g_use_f = false;
+    static aether_epaper_text::Language g_language = aether_epaper_text::LANG_EN;
     static uint8_t g_boot_full_refreshes = 0;
     static uint8_t g_boot_frame = 0;
     static int8_t g_last_info_wifi_state = -1;
@@ -65,26 +64,21 @@ namespace aether
     static unsigned long g_last_boot_frame_ms = 0;
     static unsigned long g_boot_start_ms = 0;
     static unsigned long g_reset_entered_ms = 0;
-    static char g_last_dashboard_key[128] = "";
+    static aether_epaper_dashboard::DashboardView g_last_dashboard_view = {};
     static bool g_display_faulted = false;
     static unsigned long g_display_fault_ms = 0;
-
-    // --- Cached Layout Data ---
-    struct BootWordmarkLayout
-    {
-      int baseline_y, left_x, slash_1_x, slash_2_x, right_x;
-    };
-    static BootWordmarkLayout g_boot_layout = {0, 0, 0, 0, 0};
 
     // --- Cached readings (stored in °C internally) ---
     static float g_co2 = NAN, g_temp = NAN, g_rh = NAN;
     static float g_pm1 = NAN, g_pm25 = NAN, g_pm4 = NAN, g_pm10 = NAN;
     static float g_voc = NAN, g_nox = NAN;
 
+    // From Home Assistant; NAN when not set up or unavailable
+    static float g_battery_pct = NAN, g_boiler_c = NAN;
+
     // --- Config ---
     static constexpr unsigned long NORMAL_REFRESH_MS = 5000;
     static constexpr unsigned long BOOT_FRAME_MS = 500;
-    static constexpr uint8_t BOOT_SLASH_FRAME_COUNT = 4;
     static constexpr unsigned long BOOT_TIMEOUT_MS = 75000;
     static constexpr unsigned long FULL_REFRESH_INTERVAL_MS = 24UL * 60 * 60 * 1000; // clears ghosting
     static constexpr unsigned long RESET_CONFIRM_TIMEOUT_MS = 30000;
@@ -138,13 +132,14 @@ namespace aether
 
     // --- Paged Rendering Helper ---
     template <typename F>
-    inline void render_paged(bool full_refresh, F &&draw_func)
+    inline void render_paged(bool full_refresh, F &&draw_func,
+                             int x = 0, int y = 0, int width = 416, int height = 240)
     {
       const unsigned long started = millis();
       if (full_refresh)
         display.setFullWindow();
       else
-        display.setPartialWindow(0, 0, display.width(), display.height());
+        display.setPartialWindow(x, y, width, height);
 
       display.firstPage();
       do
@@ -176,29 +171,6 @@ namespace aether
       note_render_time(init_started);
       display.setRotation(1);
 
-      // Calculate boot layout once
-      display.setFont(&Satoshi_800_subset22pt7b);
-      int16_t x1, y1;
-      uint16_t w, h;
-      display.getTextBounds("Syntropy // Labs", 0, 0, &x1, &y1, &w, &h);
-      int baseline_y = display.height() / 2 - y1 - static_cast<int>(h) / 2;
-
-      auto text_adv = [](const char *text)
-      {
-        int adv = 0;
-        for (const char *p = text; p && *p; ++p)
-          adv += Satoshi_800_subset22pt7b.glyph[*p - Satoshi_800_subset22pt7b.first].xAdvance;
-        return adv;
-      };
-
-      int left_adv = text_adv("Syntropy ");
-      int slash_adv = Satoshi_800_subset22pt7b.glyph['/' - Satoshi_800_subset22pt7b.first].xAdvance;
-      int right_adv = text_adv(" Labs");
-      int total_w = left_adv + (slash_adv * 2) + right_adv;
-
-      int left_x = display.width() / 2 - total_w / 2;
-      g_boot_layout = {baseline_y, left_x, left_x + left_adv, left_x + left_adv + slash_adv, left_x + left_adv + (slash_adv * 2)};
-
       s_inited = true;
     }
 
@@ -215,67 +187,33 @@ namespace aether
              aether_epaper_layout::has_real_value(g_nox);
     }
 
-    inline void draw_boot_content(uint8_t frame)
+    inline const aether_epaper_text::Strings &current_strings()
     {
-      display.setTextColor(GxEPD_BLACK);
-      aether_epaper_layout::print_left(display, g_boot_layout.left_x, g_boot_layout.baseline_y, &Satoshi_800_subset22pt7b, "Syntropy ");
-
-      static constexpr const char *SLASHES[4] = {"//", " /", "  ", "/ "};
-      const char *s = SLASHES[frame % 4];
-      if (s[0] == '/')
-        aether_epaper_layout::print_left(display, g_boot_layout.slash_1_x, g_boot_layout.baseline_y, &Satoshi_800_subset22pt7b, "/");
-      if (s[1] == '/')
-        aether_epaper_layout::print_left(display, g_boot_layout.slash_2_x, g_boot_layout.baseline_y, &Satoshi_800_subset22pt7b, "/");
-
-      aether_epaper_layout::print_left(display, g_boot_layout.right_x, g_boot_layout.baseline_y, &Satoshi_800_subset22pt7b, " Labs");
+      return aether_epaper_text::strings(g_language);
     }
 
     // --- High-Level Renderers ---
     inline void render_boot(uint8_t frame, bool full)
     {
-      if (full)
-      {
-        render_paged(true, [frame]()
-                     {
-          display.fillScreen(GxEPD_WHITE);
-          draw_boot_content(frame); });
-      }
-      else
-      {
-        int px = g_boot_layout.slash_1_x - 12, py = g_boot_layout.baseline_y - 40;
-        int pw = (g_boot_layout.right_x - g_boot_layout.slash_1_x) + 24, ph = 60;
-
-        const unsigned long started = millis();
-        display.setPartialWindow(px, py, pw, ph);
-        display.firstPage();
-        do
-        {
-          display.fillRect(px, py, pw, ph, GxEPD_WHITE);
-          static constexpr const char *SLASHES[4] = {"//", " /", "  ", "/ "};
-          const char *s = SLASHES[frame % 4];
-          display.setTextColor(GxEPD_BLACK);
-          if (s[0] == '/')
-            aether_epaper_layout::print_left(display, g_boot_layout.slash_1_x, g_boot_layout.baseline_y, &Satoshi_800_subset22pt7b, "/");
-          if (s[1] == '/')
-            aether_epaper_layout::print_left(display, g_boot_layout.slash_2_x, g_boot_layout.baseline_y, &Satoshi_800_subset22pt7b, "/");
-          esphome::App.feed_wdt();
-        } while (display.nextPage());
-        note_render_time(started);
-      }
+      using namespace aether_epaper_boot;
+      // After the first full refresh, only the moving part is refreshed.
+      render_paged(full, [frame]()
+                   { render_boot_frame(display, frame, g_language); },
+                   kWaveX, kWaveY, kWaveWidth, kWaveHeight);
     }
 
-    inline aether_epaper_layout::Metrics current_metrics()
+    inline aether_epaper_dashboard::DashboardView current_dashboard_view()
     {
-      return {g_co2, g_temp, g_rh, g_pm1, g_pm25, g_pm4, g_pm10, g_voc, g_nox};
+      return aether_epaper_dashboard::make_dashboard_view(
+          {g_co2, g_temp, g_rh, g_pm1, g_pm25, g_pm4, g_pm10, g_voc, g_nox},
+          {g_battery_pct, g_boiler_c}, g_use_f, g_language);
     }
 
     inline void render_normal(bool full)
     {
+      g_last_dashboard_view = current_dashboard_view();
       render_paged(full, []()
-                   {
-        aether_epaper_layout::render_sketch_layout(display, current_metrics(), g_use_f); });
-      aether_epaper_layout::format_dashboard_key(g_last_dashboard_key, sizeof(g_last_dashboard_key),
-                                                 current_metrics(), g_use_f);
+                   { aether_epaper_dashboard::render_dashboard(display, g_last_dashboard_view); });
       g_last_normal_render_ms = millis();
     }
 
@@ -283,9 +221,7 @@ namespace aether
     // panel shows, so unchanged readings don't cost a partial refresh.
     inline bool dashboard_changed()
     {
-      char key[sizeof(g_last_dashboard_key)];
-      aether_epaper_layout::format_dashboard_key(key, sizeof(key), current_metrics(), g_use_f);
-      return strcmp(key, g_last_dashboard_key) != 0;
+      return !aether_epaper_dashboard::same_view(current_dashboard_view(), g_last_dashboard_view);
     }
 
     inline bool wifi_connected()
@@ -366,8 +302,8 @@ namespace aether
       display.setTextColor(GxEPD_BLACK);
 
       aether_epaper_layout::print_centered(display, display.width() / 2, 36,
-                                           &Inter_ExtraBold_Device_Information_Subset18pt7b,
-                                           "Device Information");
+                                           current_strings().info_title_font,
+                                           current_strings().info_title);
       aether_epaper_layout::draw_divider(display, 154, 261, 47);
     }
 
@@ -391,8 +327,8 @@ namespace aether
       draw_connected_info_bracket(true);
       draw_connected_info_bracket(false);
 
-      aether_epaper_layout::print_centered(display, left_center_x, 123, &Inter_Bold9pt7b, left_label);
-      aether_epaper_layout::print_centered(display, right_center_x, 123, &Inter_Bold9pt7b, right_label);
+      aether_epaper_layout::print_centered(display, left_center_x, 123, current_strings().small_font, left_label);
+      aether_epaper_layout::print_centered(display, right_center_x, 123, current_strings().small_font, right_label);
 
       draw_info_qr_card(left_qr_x, qr_y, left_target);
       draw_info_qr_card(right_qr_x, qr_y, right_target);
@@ -474,15 +410,15 @@ namespace aether
       draw_info_header();
       aether_epaper_layout::draw_info_triangle(display, display.width() - 18, 13, 14, 26);
       draw_info_meta_row(host_text.c_str(), ip_text.c_str());
-      draw_info_cards("Instructions", INFO_INSTRUCTIONS_URL,
-                      "Local Dashboard", dashboard_target.c_str());
+      draw_info_cards(current_strings().instructions, INFO_INSTRUCTIONS_URL,
+                      current_strings().web_ui, dashboard_target.c_str());
     }
 
     inline void render_info_disconnected()
     {
       const std::string setup_ap_name = esphome::App.get_name();
       aether_epaper_layout::render_disconnected_info_layout(
-          display, setup_ap_name.c_str(), INFO_INSTRUCTIONS_URL,
+          display, setup_ap_name.c_str(), INFO_INSTRUCTIONS_URL, current_strings(),
           [](int x, int y, const char *target, int scale, int padding)
           {
             draw_info_qr_card(x, y, target, scale, padding);
@@ -501,19 +437,28 @@ namespace aether
 
     inline void render_reset(bool full)
     {
-      render_paged(full, []()
+      const aether_epaper_text::Strings &text = current_strings();
+      render_paged(full, [&text]()
                    {
         display.fillScreen(GxEPD_WHITE);
         display.setTextColor(GxEPD_BLACK);
         aether_epaper_layout::draw_info_triangle(display, display.width() - 18, 13, 14, 26);
 
         aether_epaper_layout::print_centered(display, display.width() / 2, 49,
-                                              &Inter_ExtraBold_Factory_Reset_Subset20pt7b,
-                                              "Factory Reset");
+                                              text.reset_title_font, text.reset_title);
         aether_epaper_layout::draw_divider(display, 155, 260, 68);
 
-        aether_epaper_layout::print_centered(display, display.width() / 2, 120, &Inter_Bold12pt7b, "Hold button (3s) to confirm");
-        aether_epaper_layout::print_centered(display, display.width() / 2, 160, &Inter_Bold12pt7b, "Click once to cancel"); });
+        aether_epaper_layout::print_centered(display, display.width() / 2, 120, text.medium_font, text.reset_confirm);
+        aether_epaper_layout::print_centered(display, display.width() / 2, 160, text.medium_font, text.reset_cancel); });
+    }
+
+    // Leaves the panel asleep, the safest state to cut its power in. The next
+    // refresh wakes it.
+    inline void render_gift()
+    {
+      render_paged(true, []()
+                   { aether_epaper_gift::render_gift(display); });
+      display.hibernate();
     }
 
     inline void redraw(bool full)
@@ -534,6 +479,9 @@ namespace aether
       case MODE_RESET:
         render_reset(full);
         break;
+      case MODE_GIFT:
+        render_gift();
+        break;
       }
     }
 
@@ -546,9 +494,22 @@ namespace aether
       redraw(true);
     }
 
+    // About two seconds, from the info screen: shows the gift greeting until the
+    // device loses power or the button is pressed again.
+    inline void on_medium_press()
+    {
+      if (g_display_mode != MODE_INFO)
+        return;
+      // The device is about to be unplugged, so don't wait for the periodic save.
+      esphome::global_preferences->sync();
+      g_display_mode = MODE_GIFT;
+      redraw(true);
+      ESP_LOGI(EPD_TAG, "Gift screen shown; the device can be unplugged now");
+    }
+
     inline bool on_long_press()
     {
-      if (g_display_mode == MODE_BOOT)
+      if (g_display_mode == MODE_BOOT || g_display_mode == MODE_GIFT)
         return false;
       if (g_display_mode == MODE_INFO)
       {
@@ -564,7 +525,7 @@ namespace aether
       return false;
     }
 
-    inline void tick_and_draw(float co2, float temp, float rh, float pm1, float pm25, float pm4, float pm10, float voc, float nox, bool use_f)
+    inline void tick_and_draw(float co2, float temp, float rh, float pm1, float pm25, float pm4, float pm10, float voc, float nox, float battery_pct, float boiler_c, bool use_f, aether_epaper_text::Language language)
     {
       init_once();
       g_co2 = co2;
@@ -576,7 +537,11 @@ namespace aether
       g_pm10 = pm10;
       g_voc = voc;
       g_nox = nox;
+      g_battery_pct = battery_pct;
+      g_boiler_c = boiler_c;
       g_use_f = use_f;
+      const bool language_changed = language != g_language;
+      g_language = language;
 
       unsigned long now = millis();
       const bool backing_off = display_backing_off(now);
@@ -586,6 +551,15 @@ namespace aether
       {
         redraw(true);
         return;
+      }
+
+      // The dashboard notices this itself, as the language is part of its view.
+      if (language_changed)
+      {
+        if (g_display_mode == MODE_BOOT)
+          g_boot_full_refreshes = 0;
+        else if (g_display_mode == MODE_INFO || g_display_mode == MODE_RESET)
+          redraw(true);
       }
 
       if (g_display_mode == MODE_BOOT)
@@ -614,7 +588,7 @@ namespace aether
 
         if (now - g_last_boot_frame_ms >= BOOT_FRAME_MS)
         {
-          g_boot_frame = (g_boot_frame + 1) % BOOT_SLASH_FRAME_COUNT;
+          g_boot_frame = (g_boot_frame + 1) % aether_epaper_boot::kFrameCount;
           render_boot(g_boot_frame, false);
           g_last_boot_frame_ms = now;
         }

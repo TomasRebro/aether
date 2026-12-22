@@ -9,6 +9,9 @@
 #include "esphome/components/web_server_base/web_server_base.h"
 #include "esphome/components/sensor/sensor.h"
 #include "esphome/components/update/update_entity.h"
+#include "esphome/components/aether_home/aether_home.h"
+#include "esphome/components/aether_network/aether_network.h"
+#include "esphome/core/application.h"
 
 #ifdef USE_CAPTIVE_PORTAL
 #include "esphome/components/captive_portal/captive_portal.h"
@@ -18,6 +21,7 @@
 #include <cmath>
 #include <cstring>
 #include <functional>
+#include <utility>
 
 
 namespace aether
@@ -31,7 +35,9 @@ namespace aether
 
   // Full HTML/JS UI.
   // - Main tab: Environment (live metrics)
-  // - Second tab: Firmware & Updates (one-click managed update via http_request)
+  // - Second tab: Home Assistant (address, token, entities, interval)
+  // - Third tab: Network (DHCP or static IP address)
+  // - Fourth tab: Firmware & Updates (one-click managed update via http_request)
   #include "aether_web_ui_html.h"
 
   // Requests are served on the ESP-IDF httpd task, not ESPHome's main loop.
@@ -53,6 +59,9 @@ namespace aether
 
     void set_fw_update(UpdateEntity *u) { fw_update_ = u; }
     void set_temp_unit_switch(Select *s) { temp_unit_select_ = s; }
+    void set_language_select(Select *s) { language_select_ = s; }
+    void set_home(AetherHome *h) { home_ = h; }
+    void set_network(AetherNetwork *n) { network_ = n; }
     void set_on_check_update(std::function<void()> f) { on_check_update_ = f; }
 
     void setup() override
@@ -72,7 +81,8 @@ namespace aether
     void loop() override
     {
       Snapshot next;
-      next.use_f = temp_unit_select_ == nullptr || temp_unit_select_->current_option() != "Celsius";
+      next.use_f = temp_unit_select_ != nullptr && temp_unit_select_->current_option() == "Fahrenheit";
+      next.slovak = language_select_ != nullptr && language_select_->current_option() == "Slovak";
       if (fw_update_ != nullptr)
       {
         next.update_state = fw_update_->state;
@@ -118,6 +128,7 @@ namespace aether
 
     void handleRequest(AsyncWebServerRequest *request) override
     {
+      network_->note_request();
       char url_buf[AsyncWebServerRequest::URL_BUF_SIZE];
       const esphome::StringRef url = request->url_to(url_buf);
       if (url == "/" || url == "/index.html")
@@ -153,6 +164,22 @@ namespace aether
       {
         handle_temp_unit_(request);
       }
+      else if (url == "/api/language")
+      {
+        handle_language_(request);
+      }
+      else if (url == "/api/home")
+      {
+        handle_home_(request);
+      }
+      else if (url == "/api/network")
+      {
+        handle_network_(request);
+      }
+      else if (url == "/api/home/fetch" || url == "/api/home/clear")
+      {
+        handle_home_action_(request, url == "/api/home/clear");
+      }
       else
       {
         request->send(404, "text/plain", "Not found");
@@ -168,7 +195,8 @@ namespace aether
       float update_progress{0.0f};
       char latest_version[48]{};
       bool install_failed{false};
-      bool use_f{true};
+      bool use_f{false};
+      bool slovak{false};
     };
 
     Sensor *co2_{nullptr};
@@ -183,6 +211,9 @@ namespace aether
 
     UpdateEntity *fw_update_{nullptr};
     Select *temp_unit_select_{nullptr};
+    Select *language_select_{nullptr};
+    AetherHome *home_{nullptr};
+    AetherNetwork *network_{nullptr};
     std::function<void()> on_check_update_{nullptr};
 
     esphome::Mutex snapshot_lock_;
@@ -279,7 +310,7 @@ namespace aether
 
     void handle_state_(AsyncWebServerRequest *request)
     {
-      char json[800];
+      char json[960];
       const char *ver =
 #ifdef ESPHOME_PROJECT_VERSION
           ESPHOME_PROJECT_VERSION;
@@ -328,12 +359,23 @@ namespace aether
         n = snprintf(p, rem, ","); advance(n);
       }
 
+      for (const auto &[key, value] : {std::pair<const char *, float>{"battery", home_->battery().value},
+                                       {"boiler", home_->boiler().value}})
+      {
+        n = std::isfinite(value) ? snprintf(p, rem, "\"%s\":%.1f,", key, value)
+                                 : snprintf(p, rem, "\"%s\":null,", key);
+        advance(n);
+      }
+      n = snprintf(p, rem, "\"home_configured\":%s,", home_->settings().configured() ? "true" : "false");
+      advance(n);
+
       char escaped_version[64];
       json_escape_(escaped_version, sizeof(escaped_version), snap.latest_version);
 
       n = snprintf(p, rem,
                "\"fw_version\":\"%.48s\","
                "\"temp_unit\":\"%s\","
+               "\"language\":\"%s\","
                "\"has_update\":%s,"
                "\"latest_version\":\"%s\","
                "\"update_state\":\"%s\","
@@ -341,6 +383,7 @@ namespace aether
                "\"install_failed\":%s}",
                ver,
                snap.use_f ? "F" : "C",
+               snap.slovak ? "sk" : "en",
                snap.update_state == esphome::update::UPDATE_STATE_AVAILABLE ? "true" : "false",
                escaped_version,
                update_state_str,
@@ -358,6 +401,106 @@ namespace aether
       request->send(200, "application/json", json);
     }
 
+
+    // GET reports the settings, never the token itself. POST saves a form.
+    // Settings were validated when saved, so they need no JSON escaping.
+    void handle_home_(AsyncWebServerRequest *request)
+    {
+      if (request->method() == HTTP_POST)
+      {
+        const char *error = home_->update_settings(request->arg("url"), request->arg("token"),
+                                                   request->arg("battery_entity"), request->arg("boiler_entity"),
+                                                   request->arg("interval"));
+        if (error != nullptr)
+        {
+          char json[80];
+          snprintf(json, sizeof(json), "{\"ok\":false,\"error\":\"%s\"}", error);
+          request->send(422, "application/json", json);
+          return;
+        }
+        ESP_LOGI(TAG, "Home Assistant settings saved via web UI");
+      }
+
+      const HomeSettings s = home_->settings();
+      std::string json = "{\"configured\":";
+      json += s.configured() ? "true" : "false";
+      json += ",\"token_set\":";
+      json += s.token[0] ? "true" : "false";
+      json += ",\"url\":\"" + std::string(s.url) + "\",\"battery_entity\":\"" + s.battery_entity +
+              "\",\"boiler_entity\":\"" + s.boiler_entity + "\",\"interval\":" + std::to_string(s.interval_s);
+      append_home_reading_(json, "battery", home_->battery());
+      append_home_reading_(json, "boiler", home_->boiler());
+      json += "}";
+      request->send(200, "application/json", json.c_str());
+    }
+
+    static void append_home_reading_(std::string &json, const char *key, const HomeReading &reading)
+    {
+      char buf[128];
+      char value[16] = "null", age[16] = "null";
+      if (std::isfinite(reading.value))
+      {
+        snprintf(value, sizeof(value), "%.1f", reading.value);
+        snprintf(age, sizeof(age), "%u", (unsigned)((esphome::millis() - reading.updated_ms) / 1000));
+      }
+      snprintf(buf, sizeof(buf), ",\"%s\":{\"status\":\"%s\",\"value\":%s,\"age_s\":%s}", key,
+               home_status_text(reading.status), value, age);
+      json += buf;
+    }
+
+    // GET reports the addresses in use. POST saves a form.
+    void handle_network_(AsyncWebServerRequest *request)
+    {
+      if (request->method() == HTTP_POST)
+      {
+        const char *error =
+            network_->update_settings(request->arg("mode"), request->arg("ip"), request->arg("subnet"),
+                                      request->arg("gateway"), request->arg("dns1"), request->arg("dns2"));
+        if (error != nullptr)
+        {
+          char json[80];
+          snprintf(json, sizeof(json), "{\"ok\":false,\"error\":\"%s\"}", error);
+          request->send(422, "application/json", json);
+          return;
+        }
+        ESP_LOGI(TAG, "Network settings changed via web UI");
+        request->send(200, "application/json", "{\"ok\":true}");
+        return;
+      }
+
+      const NetworkStatus status = network_->status();
+      char ssid[2 * 32 + 1];
+      json_escape_(ssid, sizeof(ssid), status.ssid.c_str());
+      std::string json = "{\"mode\":\"";
+      json += status.is_static ? "static" : "dhcp";
+      json += "\",\"ssid\":\"";
+      json += ssid;
+      json += "\",\"hostname\":\"" + (esphome::App.get_name() + ".local") + "\",\"reverted\":";
+      json += status.reverted ? "true" : "false";
+      for (const auto &[key, address] : {std::pair<const char *, Ipv4>{"ip", status.ip},
+                                         {"subnet", status.subnet},
+                                         {"gateway", status.gateway},
+                                         {"dns1", status.dns1},
+                                         {"dns2", status.dns2}})
+        json += std::string(",\"") + key + "\":\"" + (address.is_set() ? address.text() : "") + "\"";
+      json += "}";
+      request->send(200, "application/json", json.c_str());
+    }
+
+    void handle_home_action_(AsyncWebServerRequest *request, bool clear)
+    {
+      if (request->method() != HTTP_POST)
+      {
+        request->send(400, "application/json",
+                      "{\"ok\":false,\"error\":\"method_not_allowed\"}");
+        return;
+      }
+      if (clear)
+        home_->clear_settings();
+      else
+        home_->fetch_now();
+      request->send(200, "application/json", "{\"ok\":true}");
+    }
 
     void handle_perform_update_(AsyncWebServerRequest *request)
     {
@@ -410,6 +553,29 @@ namespace aether
         this->defer([this]() { on_check_update_(); });
       }
       request->send(200, "application/json", "{\"ok\":true}");
+    }
+
+    void handle_language_(AsyncWebServerRequest *request)
+    {
+      if (request->method() != HTTP_POST)
+      {
+        request->send(400, "application/json",
+                      "{\"ok\":false,\"error\":\"method_not_allowed\"}");
+        return;
+      }
+      const std::string lang = request->arg("lang");
+      if (lang != "en" && lang != "sk")
+      {
+        request->send(400, "application/json",
+                      "{\"ok\":false,\"error\":\"invalid_language\"}");
+        return;
+      }
+      const bool slovak = lang == "sk";
+      this->defer([this, slovak]() {
+        language_select_->make_call().set_option(slovak ? "Slovak" : "English").perform();
+      });
+      request->send(200, "application/json",
+                    slovak ? "{\"ok\":true,\"language\":\"sk\"}" : "{\"ok\":true,\"language\":\"en\"}");
     }
 
     void handle_temp_unit_(AsyncWebServerRequest *request)

@@ -2,7 +2,7 @@ import os
 import esphome.codegen as cg
 import esphome.config_validation as cv
 from esphome.const import CONF_ID
-from esphome.components import sensor, web_server_base, update, select
+from esphome.components import sensor, web_server_base, update, select, aether_home, aether_network
 
 # Make sure web_server_base and update core are loaded
 AUTO_LOAD = ["web_server_base", "update"]
@@ -23,7 +23,11 @@ def _generate_html_header():
     with open(os.path.join(_WEB_DIR, 'app.js'), 'r') as f:
         js = f.read()
 
+    with open(os.path.join(_WEB_DIR, 'i18n.js'), 'r') as f:
+        i18n = f.read()
+
     html = html.replace('<link rel="stylesheet" href="style.css">', f'<style>\n{css}\n</style>')
+    html = html.replace('<script src="i18n.js"></script>', f'<script>\n{i18n}\n</script>')
     html = html.replace('<script src="app.js"></script>', f'<script>\n{js}\n</script>')
 
     header = f'static const char INDEX_HTML[] = R"HTML({html})HTML";\n'
@@ -48,6 +52,9 @@ CONF_VOC = "voc"
 CONF_NOX = "nox"
 CONF_FW_UPDATE = "fw_update"
 CONF_TEMP_UNIT_SWITCH = "temp_unit_switch"
+CONF_LANGUAGE_SELECT = "language_select"
+CONF_HOME = "home"
+CONF_NETWORK = "network"
 
 CONFIG_SCHEMA = cv.Schema(
     {
@@ -63,6 +70,9 @@ CONFIG_SCHEMA = cv.Schema(
         cv.Required(CONF_VOC): cv.use_id(sensor.Sensor),
         cv.Required(CONF_NOX): cv.use_id(sensor.Sensor),
         cv.Required(CONF_TEMP_UNIT_SWITCH): cv.use_id(select.Select),
+        cv.Required(CONF_LANGUAGE_SELECT): cv.use_id(select.Select),
+        cv.Required(CONF_HOME): cv.use_id(aether_home.AetherHome),
+        cv.Required(CONF_NETWORK): cv.use_id(aether_network.AetherNetwork),
 
         # Optional link to the update entity created by:
         # update:
@@ -95,6 +105,16 @@ async def to_code(config):
     # Wire up the temp unit select
     sw = await cg.get_variable(config[CONF_TEMP_UNIT_SWITCH])
     cg.add(var.set_temp_unit_switch(sw))
+
+    language = await cg.get_variable(config[CONF_LANGUAGE_SELECT])
+    cg.add(var.set_language_select(language))
+
+    # Wire up the Home Assistant client
+    home = await cg.get_variable(config[CONF_HOME])
+    cg.add(var.set_home(home))
+
+    network = await cg.get_variable(config[CONF_NETWORK])
+    cg.add(var.set_network(network))
 
     if CONF_FW_UPDATE in config:
         fw = await cg.get_variable(config[CONF_FW_UPDATE])
