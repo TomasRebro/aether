@@ -1,5 +1,5 @@
 substitutions:
-  fw_version: "1.0.16"
+  fw_version: "1.1.0"
 
 esphome:
   name: aether
@@ -98,7 +98,7 @@ api:
   # sets a key, after which the API is encrypted-only. Factory reset clears it.
   encryption:
 
-# Releases update over HTTPS from the official manifest (or over USB). There is
+# Releases update over HTTPS from this fork's manifest (or over USB). There is
 # deliberately no `platform: esphome` OTA here: it would let anyone on the LAN
 # flash firmware, and a password would be readable in the public binary. Use
 # aether-dev.yaml to flash development builds over Wi-Fi.
@@ -116,7 +116,7 @@ update:
   - platform: http_request
     id: aether_fw_update
     name: "Aether Firmware"
-    source: "https://aether.syntropylabs.io/ota-manifest.json"
+    source: "https://tomasrebro.github.io/aether/ota-manifest.json"
     update_interval: 24h
 
 wifi:

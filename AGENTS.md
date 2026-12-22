@@ -205,17 +205,22 @@ Always edit the `web/` source files, never the generated header.
 
 ### OTA / Update Path
 
-The release firmware (`aether.yaml`) installs updates only through `update: platform: http_request`, from the official manifest over verified HTTPS, or over USB.
+The release firmware (`aether.yaml`) installs updates only through `update: platform: http_request`, from this fork's manifest over verified HTTPS, or over USB.
 
 - There is deliberately no `ota: platform: esphome` in `aether.yaml`. It would let anyone on the LAN flash firmware, and a password would be readable in the public binary.
 - `firmware/aether-dev.yaml` includes `aether.yaml` as a package and adds `ota: platform: esphome` for development flashing over Wi-Fi. Never release it.
 - `web_server: ota: false` keeps `POST /update` closed. The captive portal still accepts uploads while the setup AP is active, as ESPHome's recovery path.
 
+This repo is a fork of `EnriqueNeyra/aether` and publishes its own updates. When merging from the original, keep this fork's `fw_version`, manifests, update source and `pages.yml`; the original's would send devices back to its firmware.
+
 Current OTA source in firmware:
 
-- Manifest URL: `https://aether.syntropylabs.io/ota-manifest.json`
-- Binary URL inside the manifest: `https://aether.syntropylabs.io/aether-ota.bin`, a GitHub Pages mirror of that version's GitHub Release asset (copied by `pages.yml`, which checks it against the manifest MD5)
+- Site: `https://tomasrebro.github.io/aether/` (GitHub Pages, source "GitHub Actions", no custom domain). The address is set in `aether.yaml` (`update: source`) and `aether_epaper.h` (`INFO_INSTRUCTIONS_URL`, the info screen's QR code), and linked from `README.md`.
+- Manifest URL: `https://tomasrebro.github.io/aether/ota-manifest.json`
+- Binary path inside the manifest: `aether-ota.bin`, relative to the manifest, a GitHub Pages mirror of that version's GitHub Release asset (copied by `pages.yml`, which checks it against the manifest MD5)
 - `http_request: verify_ssl: true` - the TLS certificate is checked against ESP-IDF's common CA bundle. GitHub Pages serves a Let's Encrypt chain that is cross-signed by ISRG Root X1, which is in that bundle. Releases pick up newer bundles, so keep shipping them regularly.
+- A device offers an update whenever the manifest's version differs from its own, not only when it is newer. This fork's versions start at 1.1.0 to stay apart from the original's 1.0.x tags.
+- `pages.yml` skips a push whose version has no GitHub Release yet; the release triggers it again.
 
 The web UI triggers installation through `fw_update_->perform(false)`.
 
