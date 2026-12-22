@@ -162,6 +162,7 @@ Once connected to the access point, you will automatically be redirected to the 
 The side / boot button supports multiple actions:
 
 - **Short press (tap, under 1 second):** toggles between the normal dashboard and the info screen
+- **Medium press (hold ~2 seconds, then release) on the info screen:** shows a "Veselé Vianoce" (Merry Christmas) greeting for giving Aether as a gift. Unplug it and the picture stays on the display; it starts normally when plugged in again. A tap returns to the dashboard
 - **Long press (hold ~3 seconds) from the normal screen:** enters factory reset confirmation
 - **Long press (hold ~3 seconds) again on the reset screen:** confirms the factory reset flow
 - **Long press (hold ~3 seconds) on the info screen while Wi-Fi is not connected:** reboots the device, which brings the setup access point back after offline mode

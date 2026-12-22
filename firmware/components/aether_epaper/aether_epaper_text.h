@@ -144,6 +144,10 @@ namespace aether
         .small_font = &InterDash18,
     };
 
+    // The gift screen is Slovak whatever the language setting is.
+    inline constexpr const char *kGiftGreeting1 = encoded<"Veselé">;
+    inline constexpr const char *kGiftGreeting2 = encoded<"Vianoce">;
+
     inline const Strings &strings(Language language)
     {
       return language == LANG_SK ? kSlovak : kEnglish;

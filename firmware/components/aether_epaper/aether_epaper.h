@@ -12,6 +12,7 @@
 // ESPHome includes
 #include "esphome/core/application.h"
 #include "esphome/core/log.h"
+#include "esphome/core/preferences.h"
 #include "esphome/components/wifi/wifi_component.h"
 
 // Layout and Fonts
@@ -19,6 +20,7 @@
 #include "aether_epaper_layout.h"
 #include "aether_epaper_dashboard.h"
 #include "aether_epaper_boot.h"
+#include "aether_epaper_gift.h"
 
 namespace aether
 {
@@ -44,7 +46,8 @@ namespace aether
       MODE_BOOT,
       MODE_NORMAL,
       MODE_INFO,
-      MODE_RESET
+      MODE_RESET,
+      MODE_GIFT
     };
 
     static const char *const EPD_TAG = "aether_epaper";
@@ -449,6 +452,15 @@ namespace aether
         aether_epaper_layout::print_centered(display, display.width() / 2, 160, text.medium_font, text.reset_cancel); });
     }
 
+    // Leaves the panel asleep, the safest state to cut its power in. The next
+    // refresh wakes it.
+    inline void render_gift()
+    {
+      render_paged(true, []()
+                   { aether_epaper_gift::render_gift(display); });
+      display.hibernate();
+    }
+
     inline void redraw(bool full)
     {
       if (!s_inited || display_backing_off(millis()))
@@ -467,6 +479,9 @@ namespace aether
       case MODE_RESET:
         render_reset(full);
         break;
+      case MODE_GIFT:
+        render_gift();
+        break;
       }
     }
 
@@ -479,9 +494,22 @@ namespace aether
       redraw(true);
     }
 
+    // About two seconds, from the info screen: shows the gift greeting until the
+    // device loses power or the button is pressed again.
+    inline void on_medium_press()
+    {
+      if (g_display_mode != MODE_INFO)
+        return;
+      // The device is about to be unplugged, so don't wait for the periodic save.
+      esphome::global_preferences->sync();
+      g_display_mode = MODE_GIFT;
+      redraw(true);
+      ESP_LOGI(EPD_TAG, "Gift screen shown; the device can be unplugged now");
+    }
+
     inline bool on_long_press()
     {
-      if (g_display_mode == MODE_BOOT)
+      if (g_display_mode == MODE_BOOT || g_display_mode == MODE_GIFT)
         return false;
       if (g_display_mode == MODE_INFO)
       {
@@ -530,7 +558,7 @@ namespace aether
       {
         if (g_display_mode == MODE_BOOT)
           g_boot_full_refreshes = 0;
-        else if (g_display_mode != MODE_NORMAL)
+        else if (g_display_mode == MODE_INFO || g_display_mode == MODE_RESET)
           redraw(true);
       }
 

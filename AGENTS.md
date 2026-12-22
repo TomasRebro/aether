@@ -24,6 +24,7 @@ firmware/
 │   │   ├── aether_epaper.h                # Display driver, render loop, mode state
 │   │   ├── aether_epaper_boot.h           # Startup animation
 │   │   ├── aether_epaper_dashboard.h      # Main dashboard: readings -> view -> pixels
+│   │   ├── aether_epaper_gift.h           # Christmas greeting, kept on the panel when unplugged
 │   │   ├── aether_epaper_layout.h         # Shared drawing primitives + info screen layout
 │   │   ├── aether_epaper_text.h           # Every display text, in English and Slovak
 │   │   └── fonts/                         # Adafruit GFX font headers, Inter TTFs, font licenses (README.md)
@@ -102,12 +103,13 @@ When adding or renaming a metric, keep YAML IDs, `aether_web_ui` config keys, Py
 
 ### Display Path
 
-`firmware/components/aether_epaper/aether_epaper.h` owns display state and rendering. It has four modes:
+`firmware/components/aether_epaper/aether_epaper.h` owns display state and rendering. It has five modes:
 
 - `MODE_BOOT` - startup wave animation (`aether_epaper_boot.h`), until every sensor has a value or 75 s pass
 - `MODE_NORMAL` - main dashboard
 - `MODE_INFO` - device information / QR screen
 - `MODE_RESET` - factory reset confirmation
+- `MODE_GIFT` - "Veselé Vianoce" greeting (`aether_epaper_gift.h`), always in Slovak. It is meant to be unplugged: the panel is put to sleep and keeps the picture, and nothing is stored, so the next start is a normal one
 
 The main dashboard lives in `aether_epaper_dashboard.h`; primitives shared by the other screens live in `aether_epaper_layout.h`.
 
@@ -211,9 +213,10 @@ The web UI triggers installation through `fw_update_->perform(false)`.
 
 ### Button Behavior
 
-The boot button supports two gestures via `on_multi_click`:
+The boot button supports three gestures via `on_multi_click`:
 
 - Short press (50ms-1s): toggle normal/info screen
+- Medium press (1.2-2.9s, on release): from the info screen only, show the gift screen. A short press leaves it; long presses are ignored there
 - Long press (>=3s): enter reset flow, confirm reset, or reboot from disconnected info mode depending on the current display mode. An unconfirmed reset screen times out after 30 s.
 
 The button has a 10 ms `delayed_on_off` debounce filter. It is also the `improv_ble` authorizer, so pressing it authorizes Bluetooth provisioning.

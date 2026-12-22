@@ -31,7 +31,7 @@ def letters(*fields, slovak_only=False):
     source = TEXTS.read_text(encoding="utf-8")
     if slovak_only:
         source = source[source.index("Strings kSlovak") :]
-    found = {field: re.findall(rf'\.{field} = (?:encoded<)?"([^"]*)"', source) for field in fields}
+    found = {field: re.findall(rf'\b{field} = (?:encoded<)?"([^"]*)"', source) for field in fields}
     missing = [field for field, texts in found.items() if not texts]
     if missing:
         raise SystemExit(f"{TEXTS.name} has no text for {missing}")
@@ -48,6 +48,7 @@ SMALL = letters("instructions", "web_ui", "reboot_line_1", "reboot_line_2", "hol
 FONTS = [
     ("InterDash84", 84, 750, DIGITS),  # CO2, up to three digits
     ("InterDash66", 66, 750, DIGITS),  # CO2, four digits
+    ("InterDash52", 52, 800, letters("kGiftGreeting1", "kGiftGreeting2")),
     ("InterDash46", 46, 650, DIGITS + ".,"),  # temperature, humidity
     ("InterDash38", 38, 650, DIGITS + ".,"),  # same, when both don't fit at 46
     ("InterDash35", 35, 800, TITLES),

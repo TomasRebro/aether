@@ -14,6 +14,7 @@ esphome:
     - components/aether_epaper/aether_epaper_text.h
     - components/aether_epaper/aether_epaper_dashboard.h
     - components/aether_epaper/aether_epaper_boot.h
+    - components/aether_epaper/aether_epaper_gift.h
     - components/aether_epaper/fonts/Inter_Bold9pt7b.h
     - components/aether_epaper/fonts/Inter_Bold12pt7b.h
     - components/aether_epaper/fonts/Inter_Bold18pt7b.h
@@ -146,6 +147,12 @@ binary_sensor:
         then:
           - lambda: |-
               aether::aether_epaper::on_short_press();
+      - timing:
+          - ON for 1200ms to 2900ms
+        invalid_cooldown: 100ms # the short press that opens the info screen precedes it
+        then:
+          - lambda: |-
+              aether::aether_epaper::on_medium_press();
       - timing:
           - ON for at least 3s
         then:
