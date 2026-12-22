@@ -32,6 +32,10 @@ firmware/
 │   │   ├── __init__.py                    # ESPHome codegen
 │   │   ├── aether_home.h/.cpp             # Home Assistant REST client (own FreeRTOS task)
 │   │   └── home_settings.h                # Settings validation and value parsing (plain C++)
+│   ├── aether_network/
+│   │   ├── __init__.py                    # ESPHome codegen
+│   │   ├── aether_network.h/.cpp          # DHCP or static IP address, chosen at runtime
+│   │   └── network_settings.h             # Settings validation (plain C++)
 │   └── aether_web_ui/
 │       ├── __init__.py                    # ESPHome codegen + HTML inlining
 │       ├── aether_web_ui.h                # AsyncWebHandler + JSON/API endpoints
@@ -153,6 +157,8 @@ The display and the web UI share one language, English (default) or Slovak, pers
 - `POST /api/language?lang=en|sk` - changes the language select
 - `GET /api/home` - Home Assistant settings and fetch status; reports `token_set`, never the token
 - `POST /api/home` - saves the settings from a form body (`url`, `token`, `battery_entity`, `boiler_entity`, `interval`); `422` with an error code when invalid
+- `GET /api/network` - addresses in use, SSID and whether a static address was reverted
+- `POST /api/network` - saves the IP settings from a form body (`mode` = `dhcp`/`static`, `ip`, `subnet`, `gateway`, `dns1`, `dns2`); `422` with an error code when invalid
 - `POST /api/home/fetch` and `POST /api/home/clear` - fetch now; forget all settings
 
 Requests are served on the ESP-IDF httpd task, not the main loop:
@@ -176,6 +182,16 @@ Requests are served on the ESP-IDF httpd task, not the main loop:
 - The last value stays on screen through connection trouble for three intervals, at least 5 minutes, then becomes `--`.
 - The access token must never be logged, returned by the API or sent to another host: redirects are off, and changing the address requires entering the token again.
 - `HomeSettings` is stored as raw bytes. If its layout changes, change `HOME_PREF_KEY` too.
+
+### Network Settings
+
+`aether_network` switches between DHCP and a static IP address at runtime. ESPHome's own `manual_ip` is a compile-time table, so don't combine the two.
+
+- ESPHome turns DHCP on before every connection. The component applies the static address through `esp_netif` on each `WIFI_EVENT_STA_CONNECTED`.
+- That handler runs on ESP-IDF's event task, which has 2304 bytes of stack. Don't log or format strings in it; `loop()` logs the result.
+- A new static address is on trial: it is written to flash only once a web request arrives on it (`note_request()`), and dropped after 3 minutes or a restart otherwise. Keep this, or a typo makes the device unreachable.
+- The address is tied to the SSID it was set on; other networks use DHCP.
+- `NetworkSettings` is stored as raw bytes. If its layout changes, change `NETWORK_PREF_KEY` too.
 
 ### Web UI Build Pipeline
 
@@ -298,7 +314,7 @@ This project tracks the **latest ESPHome release**. `release.yml` installs the n
 ### Web UI
 
 - Device UI sources live in `firmware/components/aether_web_ui/web/`.
-- The UI is a small single-page app with three tabs: Environment, Home Assistant, and Firmware & Updates.
+- The UI is a small single-page app with four tabs: Environment, Home Assistant, Network, and Firmware & Updates.
 - The frontend expects the `/api/state` schema to stay stable unless the user explicitly wants an API change.
 
 ## Safe Change Rules

@@ -175,8 +175,17 @@ When Aether is on your network, it serves a local browser-based dashboard direct
 - Temperature unit switching
 - Language switching between English and Slovak, for both the web UI and the display
 - Home Assistant settings for the battery and boiler values on the display
+- Network settings: automatic (DHCP) or a static IP address
 - Firmware version and update status
 - A way to trigger firmware updates from the device UI
+
+### Setting a static IP address
+
+Aether gets its address from your router (DHCP) by default. To give it a fixed one, open the **Network** tab of the [local web UI](#local-web-ui), choose **Static**, and enter an address your router doesn't give to other devices.
+
+- The page moves to the new address by itself. If nothing opens Aether there within 3 minutes, it goes back to its previous settings, so a typo can't lock you out.
+- The address is only used on the Wi-Fi network it was set on. On any other network, Aether uses DHCP.
+- The info screen (tap the side button) always shows the current address. A factory reset goes back to DHCP.
 
 ### Showing Home Assistant values on the display
 

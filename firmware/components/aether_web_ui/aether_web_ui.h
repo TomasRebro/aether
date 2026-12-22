@@ -10,6 +10,8 @@
 #include "esphome/components/sensor/sensor.h"
 #include "esphome/components/update/update_entity.h"
 #include "esphome/components/aether_home/aether_home.h"
+#include "esphome/components/aether_network/aether_network.h"
+#include "esphome/core/application.h"
 
 #ifdef USE_CAPTIVE_PORTAL
 #include "esphome/components/captive_portal/captive_portal.h"
@@ -34,7 +36,8 @@ namespace aether
   // Full HTML/JS UI.
   // - Main tab: Environment (live metrics)
   // - Second tab: Home Assistant (address, token, entities, interval)
-  // - Third tab: Firmware & Updates (one-click managed update via http_request)
+  // - Third tab: Network (DHCP or static IP address)
+  // - Fourth tab: Firmware & Updates (one-click managed update via http_request)
   #include "aether_web_ui_html.h"
 
   // Requests are served on the ESP-IDF httpd task, not ESPHome's main loop.
@@ -58,6 +61,7 @@ namespace aether
     void set_temp_unit_switch(Select *s) { temp_unit_select_ = s; }
     void set_language_select(Select *s) { language_select_ = s; }
     void set_home(AetherHome *h) { home_ = h; }
+    void set_network(AetherNetwork *n) { network_ = n; }
     void set_on_check_update(std::function<void()> f) { on_check_update_ = f; }
 
     void setup() override
@@ -124,6 +128,7 @@ namespace aether
 
     void handleRequest(AsyncWebServerRequest *request) override
     {
+      network_->note_request();
       char url_buf[AsyncWebServerRequest::URL_BUF_SIZE];
       const esphome::StringRef url = request->url_to(url_buf);
       if (url == "/" || url == "/index.html")
@@ -167,6 +172,10 @@ namespace aether
       {
         handle_home_(request);
       }
+      else if (url == "/api/network")
+      {
+        handle_network_(request);
+      }
       else if (url == "/api/home/fetch" || url == "/api/home/clear")
       {
         handle_home_action_(request, url == "/api/home/clear");
@@ -204,6 +213,7 @@ namespace aether
     Select *temp_unit_select_{nullptr};
     Select *language_select_{nullptr};
     AetherHome *home_{nullptr};
+    AetherNetwork *network_{nullptr};
     std::function<void()> on_check_update_{nullptr};
 
     esphome::Mutex snapshot_lock_;
@@ -436,6 +446,45 @@ namespace aether
       snprintf(buf, sizeof(buf), ",\"%s\":{\"status\":\"%s\",\"value\":%s,\"age_s\":%s}", key,
                home_status_text(reading.status), value, age);
       json += buf;
+    }
+
+    // GET reports the addresses in use. POST saves a form.
+    void handle_network_(AsyncWebServerRequest *request)
+    {
+      if (request->method() == HTTP_POST)
+      {
+        const char *error =
+            network_->update_settings(request->arg("mode"), request->arg("ip"), request->arg("subnet"),
+                                      request->arg("gateway"), request->arg("dns1"), request->arg("dns2"));
+        if (error != nullptr)
+        {
+          char json[80];
+          snprintf(json, sizeof(json), "{\"ok\":false,\"error\":\"%s\"}", error);
+          request->send(422, "application/json", json);
+          return;
+        }
+        ESP_LOGI(TAG, "Network settings changed via web UI");
+        request->send(200, "application/json", "{\"ok\":true}");
+        return;
+      }
+
+      const NetworkStatus status = network_->status();
+      char ssid[2 * 32 + 1];
+      json_escape_(ssid, sizeof(ssid), status.ssid.c_str());
+      std::string json = "{\"mode\":\"";
+      json += status.is_static ? "static" : "dhcp";
+      json += "\",\"ssid\":\"";
+      json += ssid;
+      json += "\",\"hostname\":\"" + (esphome::App.get_name() + ".local") + "\",\"reverted\":";
+      json += status.reverted ? "true" : "false";
+      for (const auto &[key, address] : {std::pair<const char *, Ipv4>{"ip", status.ip},
+                                         {"subnet", status.subnet},
+                                         {"gateway", status.gateway},
+                                         {"dns1", status.dns1},
+                                         {"dns2", status.dns2}})
+        json += std::string(",\"") + key + "\":\"" + (address.is_set() ? address.text() : "") + "\"";
+      json += "}";
+      request->send(200, "application/json", json.c_str());
     }
 
     void handle_home_action_(AsyncWebServerRequest *request, bool clear)

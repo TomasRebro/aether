@@ -543,6 +543,10 @@ h1 {
   color: var(--text-muted);
 }
 
+.net-intro {
+  margin: 0 0 18px;
+}
+
 .field-hint:empty {
   display: none;
 }

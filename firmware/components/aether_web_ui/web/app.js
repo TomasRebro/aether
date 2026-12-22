@@ -3,6 +3,7 @@
     const tabPanels = {
       env: document.getElementById('tab-env'),
       home: document.getElementById('tab-home'),
+      net: document.getElementById('tab-net'),
       fw: document.getElementById('tab-fw')
     };
 
@@ -20,6 +21,7 @@
           panel.classList.toggle('tab-panel--active', key === tab);
         });
         if (tab === 'home') pollHome();
+        if (tab === 'net') pollNetwork();
       });
     });
 
@@ -95,6 +97,7 @@
         renderFirmwareFromState(lastState);
       }
       if (lastHome) renderHome(lastHome, false);
+      if (lastNetwork) renderNetwork(lastNetwork, false);
     }
 
     document.querySelectorAll('.lang-btn').forEach(btn => {
@@ -410,6 +413,129 @@
       await pollHome();
     });
 
+    // --- Network ---
+
+    const netForm = document.getElementById('net-form');
+    const netMode = document.getElementById('net-mode');
+    const netStatic = document.getElementById('net-static');
+    const netSummary = document.getElementById('net-summary');
+    const netIntro = document.getElementById('net-intro');
+    const netMessage = document.getElementById('net-message');
+    const netSaveBtn = document.getElementById('net-save-btn');
+    const netFields = ['ip', 'subnet', 'gateway', 'dns1', 'dns2'];
+    const netInput = name => document.getElementById('net-' + name);
+
+    let lastNetwork = null; // the form is filled once, as for Home Assistant
+    let networkMoving = false;
+
+    const networkErrors = {
+      not_connected: [null, 'Connect the device to Wi-Fi first.'],
+      invalid_ip: ['ip', 'Enter a free address in your network, like 192.168.1.50.'],
+      invalid_subnet: ['subnet', 'Enter a subnet mask. Home networks mostly use 255.255.255.0.'],
+      invalid_gateway: ['gateway', "Enter your router's address. It must be in the same network as the IP address."],
+      invalid_dns1: ['dns1', 'Enter a DNS server address like 1.1.1.1, or leave it empty to use the router.'],
+      invalid_dns2: ['dns2', 'Enter a DNS server address like 1.1.1.1, or leave it empty.']
+    };
+
+    function setNetworkMode(mode) {
+      netMode.value = mode;
+      netStatic.hidden = mode !== 'static';
+      document.querySelectorAll('.net-mode-btn').forEach(btn => {
+        const active = btn.dataset.mode === mode;
+        btn.classList.toggle('unit-btn--active', active);
+        btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+      });
+      say(netIntro, mode === 'static'
+        ? "The device always uses this address on this Wi-Fi network. Pick one your router doesn't give to other devices."
+        : 'Your router gives the device an address. This works in almost every network.');
+    }
+
+    // Number pads have a comma instead of a dot in Slovak and many other languages.
+    netFields.forEach(name => {
+      netInput(name).addEventListener('input', (event) => {
+        if (event.target.value.includes(',')) event.target.value = event.target.value.replaceAll(',', '.');
+      });
+    });
+
+    document.querySelectorAll('.net-mode-btn').forEach(btn => {
+      btn.addEventListener('click', () => setNetworkMode(btn.dataset.mode));
+    });
+
+    function renderNetwork(data, fillForm) {
+      const newlyReverted = data.reverted && !lastNetwork?.reverted;
+      lastNetwork = data;
+      if (fillForm) {
+        netFields.forEach(name => { netInput(name).value = data[name]; });
+        setNetworkMode(data.mode);
+      }
+      if (data.ssid) say(netSummary, 'Connected to {0} as {1}', data.ssid, data.ip || '—');
+      else say(netSummary, 'Not connected to Wi-Fi');
+      if (newlyReverted) {
+        say(netMessage, "Nobody opened this page on the static address in time, so the device went back to its previous settings.");
+      }
+    }
+
+    async function pollNetwork() {
+      if (networkMoving) return;
+      try {
+        const res = await fetch('/api/network', { cache: 'no-store' });
+        if (!res.ok) throw new Error('bad status');
+        renderNetwork(await res.json(), !lastNetwork);
+      } catch (e) {
+        say(netSummary, 'Device not responding');
+      }
+    }
+
+    // Waits for the device to answer on its new address, then opens it there.
+    // Opening the page is also what makes the device keep a static address.
+    async function followDevice(host) {
+      const url = 'http://' + host + '/';
+      const giveUpAt = Date.now() + 3 * 60 * 1000;
+      while (Date.now() < giveUpAt) {
+        await new Promise(resolve => setTimeout(resolve, 3000));
+        try {
+          await fetch(url, { mode: 'no-cors', cache: 'no-store', signal: AbortSignal.timeout(4000) });
+          window.location.href = url + '#network';
+          return;
+        } catch (e) { /* not there yet */ }
+      }
+      networkMoving = false;
+      say(netMessage, "The device didn't answer on {0}. It goes back to its previous settings after 3 minutes.", host);
+      pollNetwork();
+    }
+
+    netForm.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      netForm.querySelectorAll('[aria-invalid]').forEach(el => el.removeAttribute('aria-invalid'));
+      netSaveBtn.disabled = true;
+      say(netMessage, 'Saving…');
+      try {
+        const res = await fetch('/api/network', { method: 'POST', body: new URLSearchParams(new FormData(netForm)) });
+        const json = await res.json();
+        const byAddress = /^[\d.]+(:\d+)?$/.test(window.location.host);
+        const newIp = netInput('ip').value.trim();
+        if (!res.ok) {
+          const [field, text] = networkErrors[json.error] || [null, 'The device did not accept these settings.'];
+          say(netMessage, text);
+          if (field) {
+            netInput(field).setAttribute('aria-invalid', 'true');
+            netInput(field).focus();
+          }
+        } else if (netMode.value === 'static' && newIp !== lastNetwork?.ip) {
+          say(netMessage, "Moving to http://{0}. This page follows by itself. If it doesn't, open that address within 3 minutes, or the device goes back to its previous settings.", newIp);
+          networkMoving = true;
+          followDevice(newIp);
+        } else if (netMode.value === 'dhcp' && lastNetwork?.mode === 'static' && byAddress) {
+          say(netMessage, "The device is getting an address from your router. If this page stops responding, open http://{0} or press the device's side button to see its new address.", lastNetwork.hostname);
+        } else {
+          say(netMessage, 'Saved.');
+        }
+      } catch (e) {
+        say(netMessage, "Couldn't save. Check your connection to the device and try again.");
+      }
+      netSaveBtn.disabled = false;
+    });
+
     async function pollState() {
       try {
         const res = await fetch('/api/state', { cache: 'no-store' });
@@ -430,9 +556,12 @@
     // The hostname carries a per-device MAC suffix, so show the one in use.
     say(document.getElementById('footer-ip'), 'Device: {0}', window.location.host);
 
+    if (window.location.hash === '#network') document.getElementById('tab-btn-net').click();
+
     // Poll local state every 5s, which includes the backend's OTA status
     setInterval(() => {
       pollState();
       if (tabPanels.home.classList.contains('tab-panel--active')) pollHome();
+      if (tabPanels.net.classList.contains('tab-panel--active')) pollNetwork();
     }, 5000);
     pollState();

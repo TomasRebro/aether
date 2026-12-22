@@ -180,7 +180,7 @@ external_components:
   - source:
       type: local
       path: components
-    components: [aether_web_ui, aether_home]
+    components: [aether_web_ui, aether_home, aether_network]
 
 # ─── Buses ─────────────────────────────────────────────────────────────────────
 
@@ -239,6 +239,10 @@ sensor:
 aether_home:
   id: home_values
 
+# ── DHCP or a static IP address (set up in the web UI) ─────────────────────────
+aether_network:
+  id: network_settings
+
 # ── Aether custom UI component (external) ───────────────────────────────────────
 aether_web_ui:
   co2: co2
@@ -254,6 +258,7 @@ aether_web_ui:
   temp_unit_switch: temp_unit_select
   language_select: language_select
   home: home_values
+  network: network_settings
 
 # ─── Main UI / E-paper render loop ────────────────────────────────────────────
 
