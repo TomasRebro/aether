@@ -11,11 +11,11 @@ esphome:
   includes:
     - components/aether_epaper/aether_epaper.h
     - components/aether_epaper/aether_epaper_layout.h
+    - components/aether_epaper/aether_epaper_dashboard.h
     - components/aether_epaper/fonts/Inter_Bold9pt7b.h
     - components/aether_epaper/fonts/Inter_Bold12pt7b.h
     - components/aether_epaper/fonts/Inter_Bold18pt7b.h
-    - components/aether_epaper/fonts/Inter_Bold_Tabular18pt7b.h
-    - components/aether_epaper/fonts/Inter_Bold_Tabular24pt7b.h
+    - components/aether_epaper/fonts/Inter_Dashboard_Fonts.h
     - components/aether_epaper/fonts/Inter_ExtraBold_Device_Information_Subset18pt7b.h
     - components/aether_epaper/fonts/Inter_ExtraBold_Factory_Reset_Subset20pt7b.h
     - components/aether_epaper/fonts/Satoshi_800_Logo_Subset22pt7b.h

@@ -18,12 +18,11 @@
 #include "Inter_Bold12pt7b.h"
 #include "Inter_Bold18pt7b.h"
 #include "Inter_Bold9pt7b.h"
-#include "Inter_Bold_Tabular18pt7b.h"
-#include "Inter_Bold_Tabular24pt7b.h"
 #include "Inter_ExtraBold_Device_Information_Subset18pt7b.h"
 #include "Inter_ExtraBold_Factory_Reset_Subset20pt7b.h"
 #include "Satoshi_800_Logo_Subset22pt7b.h"
 #include "aether_epaper_layout.h"
+#include "aether_epaper_dashboard.h"
 
 namespace aether
 {
@@ -65,7 +64,7 @@ namespace aether
     static unsigned long g_last_boot_frame_ms = 0;
     static unsigned long g_boot_start_ms = 0;
     static unsigned long g_reset_entered_ms = 0;
-    static char g_last_dashboard_key[128] = "";
+    static aether_epaper_dashboard::DashboardView g_last_dashboard_view = {};
     static bool g_display_faulted = false;
     static unsigned long g_display_fault_ms = 0;
 
@@ -80,6 +79,10 @@ namespace aether
     static float g_co2 = NAN, g_temp = NAN, g_rh = NAN;
     static float g_pm1 = NAN, g_pm25 = NAN, g_pm4 = NAN, g_pm10 = NAN;
     static float g_voc = NAN, g_nox = NAN;
+
+    // Placeholders until these are read from Home Assistant.
+    static constexpr float MOCK_BATTERY_PCT = 60.0f;
+    static constexpr float MOCK_BOILER_C = 54.5f;
 
     // --- Config ---
     static constexpr unsigned long NORMAL_REFRESH_MS = 5000;
@@ -264,18 +267,18 @@ namespace aether
       }
     }
 
-    inline aether_epaper_layout::Metrics current_metrics()
+    inline aether_epaper_dashboard::DashboardView current_dashboard_view()
     {
-      return {g_co2, g_temp, g_rh, g_pm1, g_pm25, g_pm4, g_pm10, g_voc, g_nox};
+      return aether_epaper_dashboard::make_dashboard_view(
+          {g_co2, g_temp, g_rh, g_pm1, g_pm25, g_pm4, g_pm10, g_voc, g_nox},
+          {MOCK_BATTERY_PCT, MOCK_BOILER_C}, g_use_f);
     }
 
     inline void render_normal(bool full)
     {
+      g_last_dashboard_view = current_dashboard_view();
       render_paged(full, []()
-                   {
-        aether_epaper_layout::render_sketch_layout(display, current_metrics(), g_use_f); });
-      aether_epaper_layout::format_dashboard_key(g_last_dashboard_key, sizeof(g_last_dashboard_key),
-                                                 current_metrics(), g_use_f);
+                   { aether_epaper_dashboard::render_dashboard(display, g_last_dashboard_view); });
       g_last_normal_render_ms = millis();
     }
 
@@ -283,9 +286,7 @@ namespace aether
     // panel shows, so unchanged readings don't cost a partial refresh.
     inline bool dashboard_changed()
     {
-      char key[sizeof(g_last_dashboard_key)];
-      aether_epaper_layout::format_dashboard_key(key, sizeof(key), current_metrics(), g_use_f);
-      return strcmp(key, g_last_dashboard_key) != 0;
+      return !aether_epaper_dashboard::same_view(current_dashboard_view(), g_last_dashboard_view);
     }
 
     inline bool wifi_connected()
