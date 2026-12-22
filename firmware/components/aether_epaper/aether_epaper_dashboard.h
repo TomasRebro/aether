@@ -41,7 +41,7 @@ namespace aether
     static constexpr float kPm10Alert = 50.0f;
     static constexpr float kVocAlert = 250.0f;
     static constexpr float kNoxAlert = 100.0f;
-    static constexpr float kCo2Alert = 1000.0f;
+    static constexpr float kCo2Alert = 1200.0f;
 
     static constexpr float kCo2Fresh = 800.0f; // "Fresh air" below this
     static constexpr float kCo2ScaleMin = 400.0f, kCo2ScaleMax = 2000.0f;
