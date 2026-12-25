@@ -146,7 +146,7 @@ Release firmware can't be flashed over Wi-Fi. To iterate over Wi-Fi, flash `aeth
 
 ### Normal operation
 
-Once powered, Aether reads the SEN66 and refreshes both the on-device display and the local web dashboard. Temperature is shown in **Celsius** by default and can be switched to **Fahrenheit**. The display can also show a battery level and a boiler temperature [from Home Assistant](#showing-home-assistant-values-on-the-display).
+Once powered, Aether reads the SEN66 and refreshes both the on-device display and the local web dashboard. Temperature is shown in **Celsius** by default and can be switched to **Fahrenheit**. The display can also show up to two values [from Home Assistant](#showing-home-assistant-values-on-the-display).
 
 ### Wi-Fi setup and behavior
 
@@ -176,7 +176,7 @@ When Aether is on your network, it serves a local browser-based dashboard direct
 - A live environment view for sensor readings
 - Temperature unit switching
 - Language switching between English and Slovak, for both the web UI and the display
-- Home Assistant settings for the battery and boiler values on the display
+- Home Assistant settings for the values on the display
 - Network settings: automatic (DHCP) or a static IP address
 - Firmware version and update status
 - A way to trigger firmware updates from the device UI
@@ -191,14 +191,21 @@ Aether gets its address from your router (DHCP) by default. To give it a fixed o
 
 ### Showing Home Assistant values on the display
 
-Aether can read a battery level and a boiler temperature from Home Assistant and show them on its display:
+Aether can read up to two values from Home Assistant, such as a battery level, a room temperature or the current power use, and show them on its display. Any entity whose state is a number works:
 
 1. In Home Assistant, open your profile, go to **Security**, and create a **long-lived access token**.
 2. Open Aether's [local web UI](#local-web-ui) and go to the **Home Assistant** tab.
-3. Enter Home Assistant's address (e.g. `192.168.1.10`), the token, and the entity IDs to show (e.g. `sensor.battery_level`).
-4. Choose how often to update, from every 30 seconds to every hour, and save.
+3. Enter Home Assistant's address (e.g. `192.168.1.10`), the token, and the entity IDs to show (e.g. `sensor.battery_level`). Leave one empty to show a single value across the whole width.
+4. Choose how to show each value:
+   - **Number:** just the number and its unit
+   - **Level bar:** a bar that fills between two numbers you set, e.g. 20 and 80 °C for a boiler
+   - **Battery:** a battery that fills from 0 to 100
+5. Enter a name and a unit if you don't want the ones from Home Assistant. Temperatures follow Aether's °C/°F setting.
+6. Choose how often to update, from every 30 seconds to every hour, and save.
 
 The token is stored on the device, unencrypted, and is never shown again. The local web UI uses plain HTTP, so save the token only on a network you trust. A factory reset erases it.
+
+Updating from firmware 1.1.x keeps your battery and boiler as they were; you can then change them like any other value.
 
 ### Home Assistant & ESPHome API
 

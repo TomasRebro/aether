@@ -238,6 +238,7 @@ sensor:
 # ── Home Assistant values on the display (set up in the web UI) ────────────────
 aether_home:
   id: home_values
+  language_select: language_select
 
 # ── DHCP or a static IP address (set up in the web UI) ─────────────────────────
 aether_network:
@@ -276,8 +277,7 @@ interval:
             id(pm10_0).state,
             id(voc_index).state,
             id(nox_index).state,
-            id(home_values).battery().value,
-            id(home_values).boiler().value,
+            {{id(home_values).value(0), id(home_values).value(1)}},
             id(temp_unit_select).current_option() == "Fahrenheit",
             id(language_select).current_option() == "Slovak" ? aether::aether_epaper_text::LANG_SK
                                                              : aether::aether_epaper_text::LANG_EN

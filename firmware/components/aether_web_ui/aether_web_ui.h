@@ -21,6 +21,7 @@
 #include <cmath>
 #include <cstring>
 #include <functional>
+#include <memory>
 #include <utility>
 
 
@@ -35,7 +36,7 @@ namespace aether
 
   // Full HTML/JS UI.
   // - Main tab: Environment (live metrics)
-  // - Second tab: Home Assistant (address, token, entities, interval)
+  // - Second tab: Home Assistant (address, token, values to show, interval)
   // - Third tab: Network (DHCP or static IP address)
   // - Fourth tab: Firmware & Updates (one-click managed update via http_request)
   #include "aether_web_ui_html.h"
@@ -359,16 +360,6 @@ namespace aether
         n = snprintf(p, rem, ","); advance(n);
       }
 
-      for (const auto &[key, value] : {std::pair<const char *, float>{"battery", home_->battery().value},
-                                       {"boiler", home_->boiler().value}})
-      {
-        n = std::isfinite(value) ? snprintf(p, rem, "\"%s\":%.1f,", key, value)
-                                 : snprintf(p, rem, "\"%s\":null,", key);
-        advance(n);
-      }
-      n = snprintf(p, rem, "\"home_configured\":%s,", home_->settings().configured() ? "true" : "false");
-      advance(n);
-
       char escaped_version[64];
       json_escape_(escaped_version, sizeof(escaped_version), snap.latest_version);
 
@@ -380,7 +371,7 @@ namespace aether
                "\"latest_version\":\"%s\","
                "\"update_state\":\"%s\","
                "\"update_progress\":%.2f,"
-               "\"install_failed\":%s}",
+               "\"install_failed\":%s",
                ver,
                snap.use_f ? "F" : "C",
                snap.slovak ? "sk" : "en",
@@ -398,54 +389,115 @@ namespace aether
         return;
       }
 
-      request->send(200, "application/json", json);
+      std::string body = json;
+      append_home_values_(body);
+      body += "}";
+      request->send(200, "application/json", body.c_str());
     }
 
+    static void append_json_string_(std::string &json, const char *key, const char *text)
+    {
+      char escaped[2 * 64];
+      json_escape_(escaped, sizeof(escaped), text);
+      json += std::string(",\"") + key + "\":\"" + escaped + "\"";
+    }
+
+    static void append_json_number_(std::string &json, const char *key, float value)
+    {
+      char number[24] = "null";
+      if (std::isfinite(value))
+        snprintf(number, sizeof(number), "%.7g", value);
+      json += std::string(",\"") + key + "\":" + number;
+    }
+
+    // The values the display shows, as "home":[{"name":…},…]; unused ones are
+    // left out. Temperatures are in Celsius.
+    void append_home_values_(std::string &json)
+    {
+      json += ",\"home\":[";
+      bool first = true;
+      for (int i = 0; i < kHomeSlots; ++i)
+      {
+        const HomeValue v = home_->value(i);
+        if (!v.used)
+          continue;
+        json += first ? "{" : ",{";
+        first = false;
+        json += "\"decimals\":" + std::to_string(v.decimals);
+        append_json_string_(json, "name", v.name);
+        append_json_string_(json, "unit", v.unit);
+        append_json_number_(json, "value", v.value);
+        json += "}";
+      }
+      json += "]";
+    }
 
     // GET reports the settings, never the token itself. POST saves a form.
-    // Settings were validated when saved, so they need no JSON escaping.
+    // The address and entity IDs were validated, so they need no JSON escaping.
     void handle_home_(AsyncWebServerRequest *request)
     {
       if (request->method() == HTTP_POST)
       {
-        const char *error = home_->update_settings(request->arg("url"), request->arg("token"),
-                                                   request->arg("battery_entity"), request->arg("boiler_entity"),
-                                                   request->arg("interval"));
-        if (error != nullptr)
+        const std::string error = save_home_form_(request);
+        if (!error.empty())
         {
-          char json[80];
-          snprintf(json, sizeof(json), "{\"ok\":false,\"error\":\"%s\"}", error);
-          request->send(422, "application/json", json);
+          request->send(422, "application/json", ("{\"ok\":false,\"error\":\"" + error + "\"}").c_str());
           return;
         }
         ESP_LOGI(TAG, "Home Assistant settings saved via web UI");
       }
 
-      const HomeSettings s = home_->settings();
+      // On the heap: the web server's stack is small.
+      const auto s = std::make_unique<HomeSettings>(home_->settings());
       std::string json = "{\"configured\":";
-      json += s.configured() ? "true" : "false";
+      json += s->configured() ? "true" : "false";
       json += ",\"token_set\":";
-      json += s.token[0] ? "true" : "false";
-      json += ",\"url\":\"" + std::string(s.url) + "\",\"battery_entity\":\"" + s.battery_entity +
-              "\",\"boiler_entity\":\"" + s.boiler_entity + "\",\"interval\":" + std::to_string(s.interval_s);
-      append_home_reading_(json, "battery", home_->battery());
-      append_home_reading_(json, "boiler", home_->boiler());
-      json += "}";
+      json += s->token[0] ? "true" : "false";
+      json += ",\"url\":\"" + std::string(s->url) + "\",\"interval\":" + std::to_string(s->interval_s) + ",\"slots\":[";
+      for (int i = 0; i < kHomeSlots; ++i)
+      {
+        json += i == 0 ? "{" : ",{";
+        append_home_slot_(json, s->slots[i], home_->reading(i));
+        json += "}";
+      }
+      json += "]}";
       request->send(200, "application/json", json.c_str());
     }
 
-    static void append_home_reading_(std::string &json, const char *key, const HomeReading &reading)
+    std::string save_home_form_(AsyncWebServerRequest *request)
     {
-      char buf[128];
-      char value[16] = "null", age[16] = "null";
-      if (std::isfinite(reading.value))
+      const auto form = std::make_unique<HomeForm>();
+      form->url = request->arg("url");
+      form->token = request->arg("token");
+      form->interval = request->arg("interval");
+      for (int i = 0; i < kHomeSlots; ++i)
       {
-        snprintf(value, sizeof(value), "%.1f", reading.value);
-        snprintf(age, sizeof(age), "%u", (unsigned)((esphome::millis() - reading.updated_ms) / 1000));
+        const std::string number = std::to_string(i + 1);
+        form->slots[i].entity = request->arg(("entity_" + number).c_str());
+        form->slots[i].name = request->arg(("name_" + number).c_str());
+        form->slots[i].unit = request->arg(("unit_" + number).c_str());
+        form->slots[i].style = request->arg(("style_" + number).c_str());
+        form->slots[i].range_min = request->arg(("min_" + number).c_str());
+        form->slots[i].range_max = request->arg(("max_" + number).c_str());
       }
-      snprintf(buf, sizeof(buf), ",\"%s\":{\"status\":\"%s\",\"value\":%s,\"age_s\":%s}", key,
-               home_status_text(reading.status), value, age);
-      json += buf;
+      return home_->update_settings(*form);
+    }
+
+    // The settings of one value, and what Home Assistant last answered.
+    static void append_home_slot_(std::string &json, const HomeSlot &slot, const HomeReading &reading)
+    {
+      json += "\"entity\":\"" + std::string(slot.entity) + "\",\"style\":\"" + kHomeStyleNames[slot.style] + "\"";
+      append_json_string_(json, "name", slot.name);
+      append_json_string_(json, "unit", slot.unit);
+      append_json_number_(json, "min", slot.range_min);
+      append_json_number_(json, "max", slot.range_max);
+      json += std::string(",\"status\":\"") + home_status_text(reading.status) + "\",\"decimals\":" +
+              std::to_string(reading.decimals);
+      append_json_string_(json, "shown_unit", reading.unit);
+      append_json_string_(json, "reported_name", reading.name);
+      append_json_number_(json, "value", reading.value);
+      append_json_number_(json, "age_s",
+                          std::isfinite(reading.value) ? (esphome::millis() - reading.updated_ms) / 1000 : NAN);
     }
 
     // GET reports the addresses in use. POST saves a form.

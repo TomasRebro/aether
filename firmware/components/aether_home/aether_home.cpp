@@ -17,7 +17,8 @@ namespace aether
 
   static const char *const HOME_TAG = "aether_home";
 
-  static constexpr uint32_t HOME_PREF_KEY = 0x41484131; // "AHA1"
+  static constexpr uint32_t HOME_PREF_KEY = 0x41484132;    // "AHA2"
+  static constexpr uint32_t HOME_PREF_KEY_V1 = 0x41484131; // "AHA1", firmware 1.1.x
   static constexpr int HOME_TIMEOUT_MS = 5000;
   static constexpr size_t HOME_MAX_RESPONSE = 6144; // a sensor's state is usually under 1 KB
   static constexpr uint32_t HOME_TASK_STACK = 8192; // room for a TLS handshake
@@ -52,8 +53,9 @@ namespace aether
   void AetherHome::setup()
   {
     this->pref_ = esphome::global_preferences->make_preference<HomeSettings>(HOME_PREF_KEY, true);
+    this->pref_v1_ = esphome::global_preferences->make_preference<HomeSettingsV1>(HOME_PREF_KEY_V1, true);
     HomeSettings stored{};
-    if (!this->pref_.load(&stored) || !valid_interval(stored.interval_s))
+    if (!this->load_(stored))
     {
       stored = HomeSettings{};
       stored.interval_s = kHomeDefaultIntervalS;
@@ -62,15 +64,60 @@ namespace aether
     this->apply_(stored);
   }
 
+  bool AetherHome::load_(HomeSettings &settings)
+  {
+    if (this->pref_.load(&settings) && valid_interval(settings.interval_s))
+      return true;
+
+    HomeSettingsV1 old{};
+    if (!this->pref_v1_.load(&old) || !valid_interval(old.interval_s))
+      return false;
+    const bool slovak = this->language_select_ != nullptr && this->language_select_->current_option() == "Slovak";
+    settings = migrate_home_settings(old, slovak);
+    // The old copy stays until the settings are next changed, so going back to
+    // the previous firmware still finds it.
+    if (!this->pref_.save(&settings) || !esphome::global_preferences->sync())
+      ESP_LOGE(HOME_TAG, "Could not save the converted Home Assistant settings");
+    else
+      ESP_LOGI(HOME_TAG, "Converted the Home Assistant settings of an older firmware");
+    return true;
+  }
+
+  // Flash writes belong on the main loop.
+  void AetherHome::save_later_()
+  {
+    this->defer([this]()
+                {
+      const HomeSettings s = this->settings();
+      if (!this->pref_.save(&s) || !esphome::global_preferences->sync())
+      {
+        ESP_LOGE(HOME_TAG, "Could not save the Home Assistant settings");
+        return;
+      }
+      // Don't leave an old token behind.
+      HomeSettingsV1 old{};
+      if (this->pref_v1_.load(&old) && old.token[0] != '\0')
+      {
+        old = HomeSettingsV1{};
+        if (!this->pref_v1_.save(&old) || !esphome::global_preferences->sync())
+          ESP_LOGE(HOME_TAG, "Could not erase the settings of an older firmware");
+      } });
+  }
+
   void AetherHome::dump_config()
   {
     const HomeSettings s = this->settings();
     ESP_LOGCONFIG(HOME_TAG, "Home Assistant: %s", s.configured() ? s.url : "not set up");
-    if (s.configured())
+    if (!s.configured())
+      return;
+    for (const HomeSlot &slot : s.slots)
     {
-      ESP_LOGCONFIG(HOME_TAG, "  Battery: %s\n  Boiler: %s\n  Interval: %u s", s.battery_entity, s.boiler_entity,
-                    (unsigned)s.interval_s);
+      if (slot.used())
+      {
+        ESP_LOGCONFIG(HOME_TAG, "  Value: %s", slot.entity);
+      }
     }
+    ESP_LOGCONFIG(HOME_TAG, "  Interval: %u s", (unsigned)s.interval_s);
   }
 
   // Caller holds lock_.
@@ -78,12 +125,11 @@ namespace aether
   {
     this->settings_ = settings;
     this->revision_++;
-    this->battery_ = HomeReading{};
-    this->boiler_ = HomeReading{};
-    if (settings.configured())
+    for (int i = 0; i < kHomeSlots; ++i)
     {
-      this->battery_.status = settings.battery_entity[0] ? HOME_PENDING : HOME_NOT_SET;
-      this->boiler_.status = settings.boiler_entity[0] ? HOME_PENDING : HOME_NOT_SET;
+      this->readings_[i] = HomeReading{};
+      if (settings.configured() && settings.slots[i].used())
+        this->readings_[i].status = HOME_PENDING;
     }
     this->fetch_due_ = true;
   }
@@ -96,16 +142,20 @@ namespace aether
       if (!this->settings_.configured())
         return;
 
-      for (HomeReading *reading : {&this->battery_, &this->boiler_})
-        if (std::isfinite(reading->value) &&
-            now - reading->updated_ms > home_value_lifetime_ms(this->settings_.interval_s))
-          reading->value = NAN;
+      bool unauthorized = false, connection_trouble = false;
+      for (HomeReading &reading : this->readings_)
+      {
+        if (std::isfinite(reading.value) &&
+            now - reading.updated_ms > home_value_lifetime_ms(this->settings_.interval_s))
+          reading.value = NAN;
+        unauthorized |= reading.status == HOME_UNAUTHORIZED;
+        connection_trouble |= reading.status == HOME_UNREACHABLE || reading.status == HOME_HTTP_ERROR;
+      }
 
       uint32_t interval_s = this->settings_.interval_s;
-      if (this->battery_.status == HOME_UNAUTHORIZED || this->boiler_.status == HOME_UNAUTHORIZED)
+      if (unauthorized)
         interval_s = std::max(interval_s, HOME_UNAUTHORIZED_RETRY_S);
-      else if (this->battery_.status == HOME_UNREACHABLE || this->boiler_.status == HOME_UNREACHABLE ||
-               this->battery_.status == HOME_HTTP_ERROR || this->boiler_.status == HOME_HTTP_ERROR)
+      else if (connection_trouble)
         interval_s = std::min(interval_s, HOME_ERROR_RETRY_S);
       if (this->fetching_ || (!this->fetch_due_ && now - this->last_fetch_ms_ < interval_s * 1000))
         return;
@@ -128,16 +178,37 @@ namespace aether
     xTaskNotifyGive(this->task_handle_);
   }
 
-  HomeReading AetherHome::battery()
+  HomeReading AetherHome::reading(int slot)
   {
     esphome::LockGuard guard(this->lock_);
-    return this->battery_;
+    return this->readings_[slot];
   }
 
-  HomeReading AetherHome::boiler()
+  HomeValue AetherHome::value(int slot)
   {
     esphome::LockGuard guard(this->lock_);
-    return this->boiler_;
+    const HomeSlot &settings = this->settings_.slots[slot];
+    const HomeReading &reading = this->readings_[slot];
+    HomeValue v;
+    v.used = this->settings_.configured() && settings.used();
+    v.style = (HomeStyle)settings.style;
+    v.decimals = reading.decimals;
+    v.value = reading.value;
+    v.range_min = settings.range_min;
+    v.range_max = settings.range_max;
+    // Until Home Assistant has sent a name, the entity ID has to do.
+    copy_text(v.name, settings.name[0]  ? settings.name
+                      : reading.name[0] ? reading.name
+                      : v.used          ? strchr(settings.entity, '.') + 1
+                                        : "");
+    copy_text(v.unit, reading.unit);
+    return v;
+  }
+
+  bool AetherHome::configured()
+  {
+    esphome::LockGuard guard(this->lock_);
+    return this->settings_.configured();
   }
 
   HomeSettings AetherHome::settings()
@@ -146,40 +217,30 @@ namespace aether
     return this->settings_;
   }
 
-  const char *AetherHome::update_settings(const std::string &url, const std::string &token,
-                                          const std::string &battery, const std::string &boiler,
-                                          const std::string &interval)
+  std::string AetherHome::update_settings(const HomeForm &form)
   {
+    // On the heap, as this runs on the web server's small stack.
+    auto next = std::make_unique<HomeSettings>();
     {
       esphome::LockGuard guard(this->lock_);
-      HomeSettings next;
-      const char *error = build_home_settings(this->settings_, url, token, battery, boiler, interval, next);
-      if (error != nullptr)
+      std::string error = build_home_settings(this->settings_, form, *next);
+      if (!error.empty())
         return error;
-      this->apply_(next);
+      this->apply_(*next);
     }
-    // Flash writes belong on the main loop.
-    this->defer([this]()
-                {
-      const HomeSettings s = this->settings();
-      if (!this->pref_.save(&s) || !esphome::global_preferences->sync())
-        ESP_LOGE(HOME_TAG, "Could not save the Home Assistant settings"); });
-    return nullptr;
+    this->save_later_();
+    return "";
   }
 
   void AetherHome::clear_settings()
   {
+    auto empty = std::make_unique<HomeSettings>();
+    empty->interval_s = kHomeDefaultIntervalS;
     {
       esphome::LockGuard guard(this->lock_);
-      HomeSettings empty{};
-      empty.interval_s = kHomeDefaultIntervalS;
-      this->apply_(empty);
+      this->apply_(*empty);
     }
-    this->defer([this]()
-                {
-      const HomeSettings s = this->settings();
-      if (!this->pref_.save(&s) || !esphome::global_preferences->sync())
-        ESP_LOGE(HOME_TAG, "Could not clear the Home Assistant settings"); });
+    this->save_later_();
   }
 
   void AetherHome::fetch_now()
@@ -200,7 +261,8 @@ namespace aether
 
   void AetherHome::fetch_all_()
   {
-    HomeSettings settings;
+    const auto copy = std::make_unique<HomeSettings>(); // spares the stack for TLS
+    HomeSettings &settings = *copy;
     uint32_t revision;
     {
       esphome::LockGuard guard(this->lock_);
@@ -208,9 +270,9 @@ namespace aether
       revision = this->revision_;
     }
 
-    float battery = NAN, boiler = NAN;
-    HomeStatus battery_status = settings.battery_entity[0] ? HOME_UNREACHABLE : HOME_NOT_SET;
-    HomeStatus boiler_status = settings.boiler_entity[0] ? HOME_UNREACHABLE : HOME_NOT_SET;
+    HomeReading fetched[kHomeSlots];
+    for (int i = 0; i < kHomeSlots; ++i)
+      fetched[i].status = settings.slots[i].used() ? HOME_UNREACHABLE : HOME_NOT_SET;
 
     esp_http_client_config_t config = {};
     config.url = settings.url;
@@ -223,15 +285,20 @@ namespace aether
     {
       const std::string bearer = std::string("Bearer ") + settings.token;
       esp_http_client_set_header(client, "Authorization", bearer.c_str());
-      if (settings.battery_entity[0])
-        battery_status = this->fetch_entity_(client, settings, settings.battery_entity, false, battery);
-      // A dead server or a bad token fails the same way twice; ask once.
-      if (settings.boiler_entity[0])
+      for (int i = 0; i < kHomeSlots; ++i)
       {
-        if (settings.battery_entity[0] && (battery_status == HOME_UNREACHABLE || battery_status == HOME_UNAUTHORIZED))
-          boiler_status = battery_status;
-        else
-          boiler_status = this->fetch_entity_(client, settings, settings.boiler_entity, true, boiler);
+        if (!settings.slots[i].used())
+          continue;
+        const HomeStatus status = this->fetch_entity_(client, settings, settings.slots[i], fetched[i]);
+        fetched[i].status = status;
+        // A dead server or a bad token fails the same way every time; ask once.
+        if (status == HOME_UNREACHABLE || status == HOME_UNAUTHORIZED)
+        {
+          for (int rest = i + 1; rest < kHomeSlots; ++rest)
+            if (settings.slots[rest].used())
+              fetched[rest].status = status;
+          break;
+        }
       }
       esp_http_client_cleanup(client);
     }
@@ -242,28 +309,30 @@ namespace aether
     if (revision != this->revision_)
       return; // settings changed meanwhile; loop() fetches again at once
 
-    auto store = [now](HomeReading &reading, HomeStatus status, float value)
+    for (int i = 0; i < kHomeSlots; ++i)
     {
-      reading.status = status;
+      HomeReading &reading = this->readings_[i];
+      const HomeStatus status = fetched[i].status;
       if (status == HOME_OK)
       {
-        reading.value = value;
+        reading = fetched[i];
         reading.updated_ms = now;
+        continue;
       }
-      else if (status != HOME_UNREACHABLE && status != HOME_HTTP_ERROR)
-      {
-        // The server answered that there is no value. Only connection trouble
-        // keeps the last one, until it expires in loop().
+      reading.status = status;
+      if (fetched[i].name[0])
+        copy_text(reading.name, fetched[i].name);
+      // Only connection trouble keeps the last value, until it expires in
+      // loop(). Any other status means the server answered that there is none.
+      if (status != HOME_UNREACHABLE && status != HOME_HTTP_ERROR)
         reading.value = NAN;
-      }
-    };
-    store(this->battery_, battery_status, battery);
-    store(this->boiler_, boiler_status, boiler);
+    }
   }
 
-  HomeStatus AetherHome::fetch_entity_(void *handle, const HomeSettings &settings, const char *entity,
-                                       bool temperature, float &value)
+  HomeStatus AetherHome::fetch_entity_(void *handle, const HomeSettings &settings, const HomeSlot &slot,
+                                       HomeReading &reading)
   {
+    const char *const entity = slot.entity;
     auto *client = static_cast<esp_http_client_handle_t>(handle);
     const std::string url = std::string(settings.url) + "/api/states/" + entity;
     esp_http_client_set_url(client, url.c_str());
@@ -298,15 +367,18 @@ namespace aether
     const char *state = doc["state"];
     if (state == nullptr)
       return HOME_HTTP_ERROR;
-    value = parse_state_number(state);
-    if (!std::isfinite(value))
+    const JsonObjectConst attributes = doc["attributes"];
+    copy_text(reading.name, attributes["friendly_name"].as<const char *>());
+    reading.value = parse_state_number(state);
+    if (!std::isfinite(reading.value))
     {
       ESP_LOGW(HOME_TAG, "%s is \"%.32s\", not a number", entity, state);
       return HOME_NOT_A_NUMBER;
     }
-    if (temperature)
-      value = to_celsius(value, doc["attributes"]["unit_of_measurement"]);
-    ESP_LOGD(HOME_TAG, "%s = %.1f", entity, value);
+    copy_text(reading.unit,
+              resolve_unit(reading.value, attributes["unit_of_measurement"].as<const char *>(), slot.unit));
+    reading.decimals = count_decimals(state);
+    ESP_LOGD(HOME_TAG, "%s = %.2f %s", entity, reading.value, reading.unit);
     return HOME_OK;
   }
 

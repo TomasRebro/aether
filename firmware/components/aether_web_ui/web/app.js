@@ -54,6 +54,22 @@
       return language === 'sk' ? text.replace('.', ',') : text;
     }
 
+    // The same as on the display: whole percents, one decimal for temperatures,
+    // else what Home Assistant sends, up to two. Temperatures arrive in Celsius.
+    function formatHomeValue(home, homeUnit) {
+      const isTemperature = homeUnit === '°C';
+      const digits = homeUnit === '%' ? 0 : isTemperature ? 1 : Math.min(home.decimals, 2);
+      return {
+        value: formatNumber(isTemperature ? toUnit(home.value, currentTempUnit) : home.value, digits),
+        unit: isTemperature ? '°' + currentTempUnit : homeUnit
+      };
+    }
+
+    // A number as someone would type it
+    function formatPlain(v) {
+      return language === 'sk' ? String(v).replace('.', ',') : String(v);
+    }
+
     function applyUnitToUI(unit) {
       currentTempUnit = unit;
       unitButtons.forEach(btn => {
@@ -138,25 +154,22 @@
         { label: 'NOx Index', value: data.nox,    unit: '',         decimals: 0 }
       ];
 
-      if (data.home_configured) {
-        items.push(
-          { label: 'Battery', value: data.battery, unit: '%', decimals: 0 },
-          { label: 'Boiler', value: toUnit(data.boiler, unit), unit: '°' + unit, decimals: 1 }
-        );
-      }
+      const metrics = items.map(m => [t(m.label), formatNumber(m.value, m.decimals), m.unit]);
+      data.home.forEach(home => {
+        const { value, unit } = formatHomeValue(home, home.unit);
+        metrics.push([home.name, value, unit]);
+      });
 
-      metricsEl.innerHTML = items.map(m => {
-        const val = formatNumber(m.value, m.decimals);
-        return `
-          <div class="metric">
-            <div class="metric-label">${t(m.label)}</div>
-            <div class="metric-main">
-              <div class="metric-value">${val}</div>
-              <div class="metric-unit">${m.unit}</div>
-            </div>
-          </div>
-        `;
-      }).join('');
+      // Built from nodes, not HTML: names and units are typed by people.
+      const node = (className, ...content) => {
+        const el = document.createElement('div');
+        el.className = className;
+        el.append(...content);
+        return el;
+      };
+      metricsEl.replaceChildren(...metrics.map(([label, value, unit]) => node('metric',
+        node('metric-label', label),
+        node('metric-main', node('metric-value', value), node('metric-unit', unit)))));
     }
 
     function renderFirmwareStatus() {
@@ -265,8 +278,13 @@
     const homeUrl = document.getElementById('home-url');
     const homeToken = document.getElementById('home-token');
     const homeTokenHint = document.getElementById('home-token-hint');
-    const homeBattery = document.getElementById('home-battery');
-    const homeBoiler = document.getElementById('home-boiler');
+    const homeSlots = [1, 2].map(n => {
+      const field = name => document.getElementById(`home-${name}-${n}`);
+      return {
+        entity: field('entity'), style: field('style'), name: field('name'), unit: field('unit'),
+        min: field('min'), max: field('max'), range: field('range'), status: field('status')
+      };
+    });
     const homeInterval = document.getElementById('home-interval');
     const homeBadge = document.getElementById('home-badge');
     const homeMessage = document.getElementById('home-message');
@@ -281,11 +299,21 @@
       invalid_url: [homeUrl, 'Enter an address like 192.168.1.10 or http://homeassistant.local:8123.'],
       token_required: [homeToken, 'Enter the access token. It is needed again whenever the address changes.'],
       invalid_token: [homeToken, 'That token has spaces or is too long. Copy it again from Home Assistant.'],
-      entity_required: [homeBattery, 'Enter at least one entity.'],
-      invalid_battery_entity: [homeBattery, 'Entity IDs look like sensor.battery_level.'],
-      invalid_boiler_entity: [homeBoiler, 'Entity IDs look like sensor.boiler_temperature.'],
+      entity_required: [homeSlots[0].entity, 'Enter at least one entity.'],
       invalid_interval: [homeInterval, 'Choose how often to update.']
     };
+    homeSlots.forEach((slot, i) => {
+      homeErrors[`invalid_entity_${i + 1}`] = [slot.entity, 'Entity IDs look like sensor.battery_level.'];
+      homeErrors[`invalid_name_${i + 1}`] = [slot.name, 'That name is too long.'];
+      homeErrors[`invalid_unit_${i + 1}`] = [slot.unit, 'That unit is too long.'];
+      homeErrors[`invalid_range_${i + 1}`] = [slot.min, 'Enter two numbers, the lower one first.'];
+    });
+
+    function showHomeRange(slot) {
+      slot.range.hidden = slot.style.value !== 'bar';
+    }
+
+    homeSlots.forEach(slot => slot.style.addEventListener('change', () => showHomeRange(slot)));
 
     const homeStatusText = {
       not_set: '',
@@ -304,8 +332,9 @@
       return t('{0} h ago', Math.round(seconds / 3600));
     }
 
-    function describeReading(reading, formatValue) {
-      const shown = reading.value === null ? '' : formatValue(reading.value) + ', ' + formatAge(reading.age_s);
+    function describeReading(reading) {
+      const { value, unit } = formatHomeValue(reading, reading.shown_unit);
+      const shown = reading.value === null ? '' : [value, unit].join(' ').trim() + ', ' + formatAge(reading.age_s);
       if (reading.status === 'ok') return shown;
       const problem = t(homeStatusText[reading.status] || '');
       return shown && problem ? t('{0} Last value: {1}.', problem, shown) : problem;
@@ -321,8 +350,13 @@
       if (fillForm) {
         homeUrl.value = data.url;
         homeToken.value = '';
-        homeBattery.value = data.battery_entity;
-        homeBoiler.value = data.boiler_entity;
+        homeSlots.forEach((slot, i) => {
+          for (const key of ['entity', 'style', 'name', 'unit']) slot[key].value = data.slots[i][key];
+          const { entity, min, max } = data.slots[i];
+          slot.min.value = formatPlain(entity ? min : 0);
+          slot.max.value = formatPlain(entity ? max : 100);
+          showHomeRange(slot);
+        });
         homeInterval.value = String(data.interval);
       }
       homeToken.placeholder = data.token_set ? t('Saved') : '';
@@ -330,15 +364,17 @@
         ? 'Leave empty to keep the saved token.'
         : 'In Home Assistant, open your profile, go to Security and create a long-lived access token.');
 
-      document.getElementById('home-battery-status').textContent =
-        describeReading(data.battery, v => formatNumber(v, 0) + '%');
-      document.getElementById('home-boiler-status').textContent =
-        describeReading(data.boiler, v => formatNumber(toUnit(v, currentTempUnit), 1) + ' °' + currentTempUnit);
+      homeSlots.forEach((slot, i) => {
+        slot.status.textContent = describeReading(data.slots[i]);
+        // What an empty field falls back to
+        slot.name.placeholder = data.slots[i].reported_name;
+        slot.unit.placeholder = data.slots[i].unit ? '' : data.slots[i].shown_unit;
+      });
 
       homeFetchBtn.disabled = !data.configured;
       homeClearBtn.disabled = !data.configured;
 
-      const used = [data.battery.status, data.boiler.status].filter(s => s !== 'not_set');
+      const used = data.slots.map(slot => slot.status).filter(s => s !== 'not_set');
       if (!data.configured) setHomeBadge('unknown', 'Not set up');
       else if (used.every(s => s === 'ok')) setHomeBadge('ok', 'Connected');
       else if (used.every(s => s === 'ok' || s === 'pending')) setHomeBadge('unknown', 'Connecting…');

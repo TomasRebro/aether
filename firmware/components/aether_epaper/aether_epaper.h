@@ -73,8 +73,8 @@ namespace aether
     static float g_pm1 = NAN, g_pm25 = NAN, g_pm4 = NAN, g_pm10 = NAN;
     static float g_voc = NAN, g_nox = NAN;
 
-    // From Home Assistant; NAN when not set up or unavailable
-    static float g_battery_pct = NAN, g_boiler_c = NAN;
+    // From Home Assistant; unused when not set up, NAN when unavailable
+    static aether_epaper_dashboard::HomeValues g_home;
 
     // --- Config ---
     static constexpr unsigned long NORMAL_REFRESH_MS = 5000;
@@ -206,7 +206,7 @@ namespace aether
     {
       return aether_epaper_dashboard::make_dashboard_view(
           {g_co2, g_temp, g_rh, g_pm1, g_pm25, g_pm4, g_pm10, g_voc, g_nox},
-          {g_battery_pct, g_boiler_c}, g_use_f, g_language);
+          g_home, g_use_f, g_language);
     }
 
     inline void render_normal(bool full)
@@ -525,7 +525,7 @@ namespace aether
       return false;
     }
 
-    inline void tick_and_draw(float co2, float temp, float rh, float pm1, float pm25, float pm4, float pm10, float voc, float nox, float battery_pct, float boiler_c, bool use_f, aether_epaper_text::Language language)
+    inline void tick_and_draw(float co2, float temp, float rh, float pm1, float pm25, float pm4, float pm10, float voc, float nox, const aether_epaper_dashboard::HomeValues &home, bool use_f, aether_epaper_text::Language language)
     {
       init_once();
       g_co2 = co2;
@@ -537,8 +537,7 @@ namespace aether
       g_pm10 = pm10;
       g_voc = voc;
       g_nox = nox;
-      g_battery_pct = battery_pct;
-      g_boiler_c = boiler_c;
+      g_home = home;
       g_use_f = use_f;
       const bool language_changed = language != g_language;
       g_language = language;

@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 
 #include "Inter_Bold12pt7b.h"
 #include "Inter_Bold18pt7b.h"
@@ -27,12 +28,23 @@ namespace aether
       LANG_SK,
     };
 
+    // GFX fonts are indexed by single bytes: ASCII, then the codes the font
+    // generator gave to other characters. Returns 0 if there is none.
+    constexpr uint8_t display_code(char32_t character)
+    {
+      if (character >= 0x20 && character < 0x7F)
+        return (uint8_t)character;
+      for (size_t i = 0; kAccentedLetters[i] != 0; ++i)
+        if (kAccentedLetters[i] == character)
+          return (uint8_t)(kFirstAccentedCode + i);
+      return 0;
+    }
+
     // Not constexpr, so reaching it while encoding a text is a compile error.
     void add_this_letter_to_ACCENTED_in_generate_dashboard_fonts();
 
-    // GFX fonts are indexed by single bytes. This turns UTF-8 text into ASCII
-    // plus the codes the font generator gave to accented letters, at compile
-    // time. A letter without a code doesn't compile.
+    // Turns UTF-8 text into display codes at compile time. A letter without a
+    // code doesn't compile.
     template <size_t N>
     struct Encoded
     {
@@ -50,11 +62,10 @@ namespace aether
             continue;
           }
           const char16_t letter = ((byte & 0x1F) << 6) | (utf8[++i] & 0x3F); // two bytes cover all we use
-          size_t index = 0;
-          while (kAccentedLetters[index] != letter)
-            if (kAccentedLetters[++index] == 0)
-              add_this_letter_to_ACCENTED_in_generate_dashboard_fonts();
-          text[out++] = (char)(kFirstAccentedCode + index);
+          const uint8_t code = display_code(letter);
+          if (code == 0)
+            add_this_letter_to_ACCENTED_in_generate_dashboard_fonts();
+          text[out++] = (char)code;
         }
       }
     };
@@ -62,13 +73,52 @@ namespace aether
     template <Encoded T>
     inline constexpr const char *encoded = T.text;
 
+    // The same for text known only at runtime, such as names from Home
+    // Assistant. Characters without a code become "?"; what doesn't fit is cut.
+    template <size_t N>
+    inline void encode_text(char (&out)[N], const char *utf8)
+    {
+      size_t length = 0;
+      const auto *p = (const uint8_t *)utf8;
+      while (*p != 0 && length + 1 < N)
+      {
+        const int extra = *p >= 0xF0 ? 3 : *p >= 0xE0 ? 2 : *p >= 0xC0 ? 1 : 0;
+        char32_t character = extra == 0 ? *p : *p & (0x3F >> extra);
+        ++p;
+        for (int i = 0; i < extra && (*p & 0xC0) == 0x80; ++i)
+          character = (character << 6) | (*p++ & 0x3F);
+
+        switch (character)
+        {
+        case 0x00A0: // no-break space
+          character = ' ';
+          break;
+        case 0x2018: // what phones type as an apostrophe
+        case 0x2019:
+          character = '\'';
+          break;
+        case 0x2013: // en dash
+          character = '-';
+          break;
+        case 0x2082: // the subscript in CO2
+          character = '2';
+          break;
+        case 0x03BC: // Greek mu, which Home Assistant uses for micro
+          character = 0x00B5;
+          break;
+        }
+        const uint8_t code = display_code(character);
+        out[length++] = code == 0 ? '?' : (char)code;
+      }
+      memset(out + length, 0, N - length);
+    }
+
     struct Strings
     {
       char decimal_separator;
 
       // Dashboard
       const char *no_reading, *fresh_air, *fair, *open_window, *dusty_air, *air_out;
-      const char *battery, *boiler;
 
       // Startup
       const char *warming_up;
@@ -93,8 +143,6 @@ namespace aether
         .open_window = "Open a window",
         .dusty_air = "Dusty air",
         .air_out = "Air it out",
-        .battery = "Battery",
-        .boiler = "Boiler",
         .warming_up = "Warming up sensors",
         .info_title = "Device Information",
         .instructions = "Instructions",
@@ -122,8 +170,6 @@ namespace aether
         .open_window = encoded<"Otvorte okno">,
         .dusty_air = encoded<"Prašný vzduch">,
         .air_out = encoded<"Vyvetrajte">,
-        .battery = encoded<"Batéria">,
-        .boiler = encoded<"Bojler">,
         .warming_up = encoded<"Senzory sa zahrievajú">,
         .info_title = encoded<"O zariadení">,
         .instructions = encoded<"Návod">,

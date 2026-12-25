@@ -20,9 +20,12 @@ OUTPUT = HERE / "Inter_Dashboard_Fonts.h"
 TEXTS = HERE.parent / "aether_epaper_text.h"
 
 DIGITS = "0123456789-"
-# GFX fonts are indexed by single bytes, so accented letters get the codes right
-# after ASCII, in this order. aether_epaper_text.h encodes texts the same way.
-ACCENTED = "áäčďéíĺľňóôŕšťúýžÁČĎÉÍĽŇÓŠŤÚÝŽ"
+ASCII = "".join(map(chr, range(0x20, 0x7F)))
+# GFX fonts are indexed by single bytes, so everything outside ASCII gets the
+# codes right after it, in this order. aether_epaper_text.h encodes texts the
+# same way. Slovak comes first, then Czech and German letters and unit signs
+# that the names and units of Home Assistant values may need.
+ACCENTED = "áäčďéíĺľňóôŕšťúýžÁČĎÉÍĽŇÓŠŤÚÝŽ" + "ÄĹÔŔěřůĚŘŮöüßÖÜ" + "°µ²³€"
 FIRST_ACCENTED_CODE = 0x80
 
 
@@ -50,19 +53,19 @@ FONTS = [
     ("InterDash66", 66, 750, DIGITS),  # CO2, four digits
     ("InterDash52", 52, 800, letters("kGiftGreeting1", "kGiftGreeting2")),
     ("InterDash46", 46, 650, DIGITS + ".,"),  # temperature, humidity
-    ("InterDash38", 38, 650, DIGITS + ".,"),  # same, when both don't fit at 46
+    ("InterDash38", 38, 650, DIGITS + ".,%°"),  # same, when both don't fit at 46
     ("InterDash35", 35, 800, TITLES),
-    ("InterDash25", 25, 700, DIGITS + ".,%\u00b0"),  # home gauges
+    ("InterDash25", 25, 700, DIGITS + ".,%°"),  # home values
     ("InterDash24", 24, 650, VERDICTS + letters("warming_up") + MEDIUM + "%"),
     ("InterDash19", 19, 700, VERDICTS),  # verdict inside the warning label
     ("InterDash18", 18, 600, "COpm" + SMALL),
-    ("InterDash16", 16, 700, DIGITS + ".,"),  # meter values
-    ("InterDash15", 15, 600, letters("battery", "boiler")),  # home gauge labels
+    ("InterDash16", 16, 700, DIGITS + ".,%°"),  # meter values, long home values
+    ("InterDash15", 15, 600, ASCII + ACCENTED),  # names and units of home values
     ("InterDash14", 14, 600, DIGITS + ".PMVOCNx"),  # meter labels
     ("InterDash13", 13, 700, "2"),  # CO2 subscript
 ]
 
-DESCENDERS = "gjpqy,;()[]{}|@$_Q/\\-~^*'\"`+=<>:\u00b0%ý"
+DESCENDERS = "gjpqy,;()[]{}|@$_Q/\\-~^*'\"`+=<>:°%ýµ²³"
 
 
 def code_of(char):
@@ -84,6 +87,8 @@ def render(font, char):
     # the baseline. Put every glyph without a descender exactly on it.
     if char not in DESCENDERS:
         top = -(box[3] - box[1])
+    elif char in "pq":
+        top = render(font, "x")[2]  # the same, but these have to line up at the top
     return image.crop(box), left, top
 
 
