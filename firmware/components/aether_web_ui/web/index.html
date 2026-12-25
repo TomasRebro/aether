@@ -64,7 +64,7 @@
               <div class="card-header">
                 <div>
                   <div class="card-title">Home Assistant</div>
-                  <div class="card-subtitle" data-t>Show your battery and boiler on the display</div>
+                  <div class="card-subtitle" data-t>Show any two values on the display</div>
                 </div>
                 <div id="home-badge" class="fw-badge fw-badge--unknown" data-t>Loading…</div>
               </div>
@@ -82,20 +82,85 @@
                 <p class="field-hint" id="home-token-hint"></p>
               </div>
 
-              <div class="field-row">
-                <div class="field">
-                  <label for="home-battery" data-t>Battery entity</label>
-                  <input id="home-battery" name="battery_entity" type="text" autocapitalize="off" spellcheck="false"
-                         placeholder="sensor.battery_level" aria-describedby="home-battery-status">
-                  <p class="field-hint" id="home-battery-status"></p>
+              <fieldset class="home-slot" data-slot="1">
+                <legend data-t>First value</legend>
+                <div class="field-row">
+                  <div class="field">
+                    <label for="home-entity-1" data-t>Entity</label>
+                    <input id="home-entity-1" name="entity_1" type="text" autocapitalize="off" spellcheck="false"
+                           placeholder="sensor.outdoor_temperature" aria-describedby="home-status-1">
+                    <p class="field-hint" id="home-status-1"></p>
+                  </div>
+                  <div class="field">
+                    <label for="home-style-1" data-t>Show as</label>
+                    <select id="home-style-1" name="style_1">
+                      <option value="number" selected data-t>Number</option>
+                      <option value="bar" data-t>Level bar</option>
+                      <option value="battery" data-t>Battery</option>
+                    </select>
+                  </div>
+                  <div class="field">
+                    <label for="home-name-1" data-t>Name (optional)</label>
+                    <input id="home-name-1" name="name_1" type="text" maxlength="30">
+                  </div>
+                  <div class="field">
+                    <label for="home-unit-1" data-t>Unit (optional)</label>
+                    <input id="home-unit-1" name="unit_1" type="text" autocapitalize="off" spellcheck="false" maxlength="10">
+                  </div>
                 </div>
-                <div class="field">
-                  <label for="home-boiler" data-t>Boiler temperature entity</label>
-                  <input id="home-boiler" name="boiler_entity" type="text" autocapitalize="off" spellcheck="false"
-                         placeholder="sensor.boiler_temperature" aria-describedby="home-boiler-status">
-                  <p class="field-hint" id="home-boiler-status"></p>
+                <div class="field-row" id="home-range-1" hidden>
+                  <div class="field">
+                    <label for="home-min-1" data-t>Empty at</label>
+                    <input id="home-min-1" name="min_1" type="text" autocapitalize="off" value="0" aria-describedby="home-range-hint-1">
+                  </div>
+                  <div class="field">
+                    <label for="home-max-1" data-t>Full at</label>
+                    <input id="home-max-1" name="max_1" type="text" autocapitalize="off" value="100" aria-describedby="home-range-hint-1">
+                  </div>
+                  <p class="field-hint home-range-hint" id="home-range-hint-1" data-t>Enter temperatures in °C.</p>
                 </div>
-              </div>
+              </fieldset>
+
+              <fieldset class="home-slot" data-slot="2">
+                <legend data-t>Second value</legend>
+                <div class="field-row">
+                  <div class="field">
+                    <label for="home-entity-2" data-t>Entity</label>
+                    <input id="home-entity-2" name="entity_2" type="text" autocapitalize="off" spellcheck="false"
+                           placeholder="sensor.battery_level" aria-describedby="home-status-2">
+                    <p class="field-hint" id="home-status-2"></p>
+                  </div>
+                  <div class="field">
+                    <label for="home-style-2" data-t>Show as</label>
+                    <select id="home-style-2" name="style_2">
+                      <option value="number" selected data-t>Number</option>
+                      <option value="bar" data-t>Level bar</option>
+                      <option value="battery" data-t>Battery</option>
+                    </select>
+                  </div>
+                  <div class="field">
+                    <label for="home-name-2" data-t>Name (optional)</label>
+                    <input id="home-name-2" name="name_2" type="text" maxlength="30">
+                  </div>
+                  <div class="field">
+                    <label for="home-unit-2" data-t>Unit (optional)</label>
+                    <input id="home-unit-2" name="unit_2" type="text" autocapitalize="off" spellcheck="false" maxlength="10">
+                  </div>
+                </div>
+                <div class="field-row" id="home-range-2" hidden>
+                  <div class="field">
+                    <label for="home-min-2" data-t>Empty at</label>
+                    <input id="home-min-2" name="min_2" type="text" autocapitalize="off" value="0" aria-describedby="home-range-hint-2">
+                  </div>
+                  <div class="field">
+                    <label for="home-max-2" data-t>Full at</label>
+                    <input id="home-max-2" name="max_2" type="text" autocapitalize="off" value="100" aria-describedby="home-range-hint-2">
+                  </div>
+                  <p class="field-hint home-range-hint" id="home-range-hint-2" data-t>Enter temperatures in °C.</p>
+                </div>
+              </fieldset>
+
+              <p class="field-hint home-slots-hint" data-t>Leave an entity empty to hide it. A single value uses the whole width.</p>
 
               <div class="field">
                 <label for="home-interval" data-t>Update every</label>

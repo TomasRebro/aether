@@ -8,9 +8,10 @@
 #include <type_traits>
 
 #include "aether_epaper_text.h"
+#include "esphome/components/aether_home/home_settings.h"
 
 // The main dashboard: a black CO2 panel on the left; climate, particle and gas
-// meters, and home values on the right.
+// meters, and values from Home Assistant on the right.
 //
 // make_dashboard_view() turns readings into exactly what gets drawn, and
 // render_dashboard() draws only from that view. Comparing two views therefore
@@ -32,10 +33,10 @@ namespace aether
       float voc = NAN, nox = NAN;
     };
 
-    // Values that come from outside the device.
+    // Values from Home Assistant, chosen in the web UI. Unused ones take no space.
     struct HomeValues
     {
-      float battery_pct = NAN, boiler_c = NAN;
+      HomeValue slots[kHomeSlots];
     };
 
     // Readings above these are highlighted, and their meters are full.
@@ -49,7 +50,6 @@ namespace aether
 
     static constexpr float kCo2Fresh = 800.0f; // "Fresh air" below this
     static constexpr float kCo2ScaleMin = 400.0f, kCo2ScaleMax = 2000.0f;
-    static constexpr float kBoilerEmptyC = 20.0f, kBoilerFullC = 80.0f;
 
     static constexpr int kCo2Ticks = 39;
     static constexpr int kMeterSegments = 7;
@@ -91,9 +91,12 @@ namespace aether
       bool alert;
     };
 
-    struct GaugeView
+    struct HomeView
     {
-      char value[8];
+      char name[32], value[16];
+      char unit[16]; // except % and degrees, which are part of value
+      bool used;
+      HomeStyle style;
       uint8_t fill_pct;
     };
 
@@ -104,7 +107,7 @@ namespace aether
       Verdict verdict;
       Language language;
       MeterView meters[kMeterCount];
-      GaugeView battery, boiler;
+      HomeView home[kHomeSlots];
     };
 
     // Views are zeroed before being filled, so equal ones have equal bytes.
@@ -133,6 +136,48 @@ namespace aether
     inline float scaled(float fraction, int steps)
     {
       return std::isfinite(fraction) ? std::min(1.0f, std::max(0.0f, fraction)) * steps : 0.0f;
+    }
+
+    inline HomeView make_home_view(const HomeValue &home, bool use_f)
+    {
+      HomeView v;
+      memset(&v, 0, sizeof(v));
+      if (!home.used)
+        return v;
+      v.used = true;
+      v.style = home.style;
+      v.fill_pct = home.style == HOME_STYLE_NUMBER
+                       ? 0
+                       : (uint8_t)std::lround(
+                             scaled((home.value - home.range_min) / (home.range_max - home.range_min), 100));
+      aether_epaper_text::encode_text(v.name, home.name);
+
+      if (strcmp(home.unit, kCelsius) == 0)
+      {
+        // The unit follows the temperature setting, like the room temperature.
+        format_value(v.value, display_temperature(home.value, use_f), 100, aether_epaper_text::encoded<"°">);
+      }
+      else if (strcmp(home.unit, "%") == 0)
+      {
+        format_value(v.value, home.value, 0, "%");
+      }
+      else if (std::isfinite(home.value))
+      {
+        // Up to three digits where Home Assistant sends that many. Millions are
+        // shortened, as they wouldn't fit.
+        const bool millions = std::fabs(home.value) >= 999999.5f;
+        const float value = millions ? home.value / 1e6f : home.value;
+        const int fitting = std::fabs(value) < 9.995f ? 2 : std::fabs(value) < 99.95f ? 1 : 0;
+        snprintf(v.value, sizeof(v.value), "%.*f", millions ? fitting : std::min<int>(fitting, home.decimals), value);
+        char unit[sizeof(home.unit) + 1];
+        snprintf(unit, sizeof(unit), "%s%s", millions ? "M" : "", home.unit);
+        aether_epaper_text::encode_text(v.unit, unit);
+      }
+      else
+      {
+        format_value(v.value, NAN, 0);
+      }
+      return v;
     }
 
     inline DashboardView make_dashboard_view(const Metrics &m, const HomeValues &home, bool use_f, Language language)
@@ -170,12 +215,12 @@ namespace aether
                   : m.co2 < kCo2Fresh     ? VERDICT_FRESH
                                           : VERDICT_FAIR;
 
-      format_value(v.battery.value, home.battery_pct, 0, "%");
-      v.battery.fill_pct = (uint8_t)std::lround(scaled(home.battery_pct / 100.0f, 100));
-      // The unit follows the temperature setting, like the room temperature.
-      format_value(v.boiler.value, display_temperature(home.boiler_c, use_f), 100, "\xB0");
-      v.boiler.fill_pct = (uint8_t)std::lround(
-          scaled((home.boiler_c - kBoilerEmptyC) / (kBoilerFullC - kBoilerEmptyC), 100));
+      // Used values come first, so a single one has the whole width wherever it
+      // was set up.
+      int used = 0;
+      for (const HomeValue &value : home.slots)
+        if (value.used)
+          v.home[used++] = make_home_view(value, use_f);
 
       auto localize = [&](char *number)
       {
@@ -183,7 +228,8 @@ namespace aether
           *point = strings(language).decimal_separator;
       };
       localize(v.temp);
-      localize(v.boiler.value);
+      for (HomeView &value : v.home)
+        localize(value.value);
       for (MeterView &meter : v.meters)
         localize(meter.value);
       return v;
@@ -295,7 +341,7 @@ namespace aether
     }
 
     template <typename Display>
-    inline void draw_climate(Display &display, const DashboardView &v)
+    inline void draw_climate(Display &display, const DashboardView &v, int offset_y)
     {
       static constexpr int degree_size = 10;
       const int percent_x = kRightEdge - text_advance(InterDash24, "%");
@@ -306,7 +352,7 @@ namespace aether
 
       const bool large = degree_x(InterDash46) + degree_size + 12 <= rh_x(InterDash46);
       const GFXfont &font = large ? InterDash46 : InterDash38;
-      const int baseline = large ? 50 : 47;
+      const int baseline = (large ? 50 : 47) + offset_y;
       const int cap_top = baseline - (large ? 33 : 28);
 
       draw_text(display, kColumnLeft - 2, baseline, font, v.temp, GxEPD_BLACK, -1);
@@ -317,7 +363,7 @@ namespace aether
     }
 
     template <typename Display>
-    inline void draw_meters(Display &display, const DashboardView &v)
+    inline void draw_meters(Display &display, const DashboardView &v, int offset_y)
     {
       static constexpr struct
       {
@@ -332,42 +378,86 @@ namespace aether
         const int width = kMeters[i].half_width * 2 + 1;
         const uint16_t ink = meter.alert ? GxEPD_WHITE : GxEPD_BLACK;
         if (meter.alert)
-          display.fillRoundRect(cx - kMeters[i].half_width, 71, width, 88, 5, GxEPD_BLACK);
+          display.fillRoundRect(cx - kMeters[i].half_width, 71 + offset_y, width, 88, 5, GxEPD_BLACK);
 
         const bool fits = text_advance(InterDash16, meter.value) <= width - 2;
-        draw_text_centered(display, cx, 87, fits ? InterDash16 : InterDash14, meter.value, ink);
+        draw_text_centered(display, cx, 87 + offset_y, fits ? InterDash16 : InterDash14, meter.value, ink);
         for (int segment = 0; segment < kMeterSegments; ++segment)
         {
-          const int y = 136 - segment * 6;
+          const int y = 136 + offset_y - segment * 6;
           if (segment < meter.segments)
             display.fillRect(cx - 9, y - 3, 18, 4, ink);
           else
             display.fillRect(cx - 9, y - 1, 18, 1, ink);
         }
-        draw_text_centered(display, cx, 153, InterDash14, kMeters[i].label, ink);
+        draw_text_centered(display, cx, 153 + offset_y, InterDash14, kMeters[i].label, ink);
       }
     }
 
-    // A labelled container whose fill level is the value.
+    // One value from Home Assistant: its name, and below it either just the
+    // number or a container whose fill level is the value.
     template <typename Display>
-    inline void draw_gauge(Display &display, int x, int width, const char *label, const GaugeView &gauge)
+    inline void draw_home_value(Display &display, int x, int width, const HomeView &v)
     {
-      static constexpr int y = 191, height = 37, radius = 9, inset = 4;
-      draw_text(display, x, 183, InterDash15, label, GxEPD_BLACK);
+      static constexpr int y = 191, height = 37, radius = 9, inset = 4, unit_gap = 4;
 
-      display.fillRoundRect(x, y, width, height, radius, GxEPD_BLACK);
-      display.fillRoundRect(x + 2, y + 2, width - 4, height - 4, radius - 2, GxEPD_WHITE);
+      char name[sizeof(v.name)];
+      memcpy(name, v.name, sizeof(name));
+      for (size_t length = strlen(name); length > 0 && text_advance(InterDash15, name) > width;)
+      {
+        name[--length] = '\0';
+        while (length > 0 && name[length - 1] == ' ')
+          name[--length] = '\0';
+      }
+      draw_text(display, x, 183, InterDash15, name, GxEPD_BLACK);
 
-      // Fill it all, then clear the empty part, so the corners stay round.
-      const int inner_x = x + inset, inner_y = y + inset;
-      const int inner_w = width - inset * 2, inner_h = height - inset * 2;
-      const int fill_w = (inner_w * gauge.fill_pct + 50) / 100;
-      display.fillRoundRect(inner_x, inner_y, inner_w, inner_h, radius - inset, GxEPD_BLACK);
-      if (fill_w < inner_w)
-        display.fillRect(inner_x + fill_w, inner_y, inner_w - fill_w, inner_h, GxEPD_WHITE);
+      const bool boxed = v.style != HOME_STYLE_NUMBER;
+      int split_x = INT16_MIN; // left of it is filled
+      if (boxed)
+      {
+        if (v.style == HOME_STYLE_BATTERY)
+        {
+          width -= 5;
+          display.fillRoundRect(x + width + 1, 203, 4, 13, 1, GxEPD_BLACK); // terminal
+        }
+        display.fillRoundRect(x, y, width, height, radius, GxEPD_BLACK);
+        display.fillRoundRect(x + 2, y + 2, width - 4, height - 4, radius - 2, GxEPD_WHITE);
 
-      const int text_x = x + (width - text_advance(InterDash25, gauge.value, 1)) / 2;
-      draw_text_split(display, text_x, 218, InterDash25, gauge.value, inner_x + fill_w, 1);
+        // Fill it all, then clear the empty part, so the corners stay round.
+        const int inner_x = x + inset, inner_y = y + inset;
+        const int inner_w = width - inset * 2, inner_h = height - inset * 2;
+        const int fill_w = (inner_w * v.fill_pct + 50) / 100;
+        display.fillRoundRect(inner_x, inner_y, inner_w, inner_h, radius - inset, GxEPD_BLACK);
+        if (fill_w < inner_w)
+          display.fillRect(inner_x + fill_w, inner_y, inner_w - fill_w, inner_h, GxEPD_WHITE);
+        split_x = inner_x + fill_w;
+      }
+
+      // The largest size that fits, if need be without the unit.
+      const struct
+      {
+        const GFXfont *font;
+        int baseline, tracking; // the baseline centers it in the container
+      } sizes[] = {{&InterDash38, 223, -1}, {&InterDash25, 218, 1}, {&InterDash16, 215, 0}};
+      const int room = boxed ? width - inset * 2 - 4 : width;
+      const char *unit = v.unit;
+      int size = boxed ? 1 : 0;
+      auto text_width = [&]()
+      { return text_advance(*sizes[size].font, v.value, sizes[size].tracking) +
+               (*unit ? unit_gap + text_advance(InterDash15, unit) : 0); };
+      while (size < 2 && text_width() > room)
+        ++size;
+      if (text_width() > room)
+        unit = "";
+
+      const GFXfont *const font = sizes[size].font;
+      const int tracking = sizes[size].tracking;
+      // Plain numbers share a baseline, as two of them can differ in size.
+      const int baseline = boxed ? sizes[size].baseline : 223;
+      const int text_x = boxed ? x + (width - text_width()) / 2 : x;
+      draw_text_split(display, text_x, baseline, *font, v.value, split_x, tracking);
+      draw_text_split(display, text_x + text_advance(*font, v.value, tracking) + unit_gap, baseline, InterDash15, unit,
+                      split_x);
     }
 
     template <typename Display>
@@ -375,11 +465,19 @@ namespace aether
     {
       display.fillScreen(GxEPD_WHITE);
       draw_co2_panel(display, v);
-      draw_climate(display, v);
-      draw_meters(display, v);
-      draw_gauge(display, kColumnLeft, 89, strings(v.language).battery, v.battery);
-      display.fillRoundRect(kColumnLeft + 90, 203, 4, 13, 1, GxEPD_BLACK); // battery terminal
-      draw_gauge(display, 309, 92, strings(v.language).boiler, v.boiler);
+      // Without home values, the rest spreads over the free space.
+      const bool any_home = v.home[0].used;
+      draw_climate(display, v, any_home ? 0 : 18);
+      draw_meters(display, v, any_home ? 0 : 55);
+      if (v.home[1].used)
+      {
+        draw_home_value(display, kColumnLeft, 94, v.home[0]);
+        draw_home_value(display, 309, 92, v.home[1]);
+      }
+      else if (any_home)
+      {
+        draw_home_value(display, kColumnLeft, 199, v.home[0]);
+      }
     }
 
   } // namespace aether_epaper_dashboard
